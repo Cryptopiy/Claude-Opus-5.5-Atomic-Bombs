@@ -1,0 +1,42 @@
+{
+	"_note": "v2 art overrides for Trinity (Gadget), merged over the bombs.json profile (review c1 b11, SYNTHESIS.md section 3). Sizes and rise timings (top_keys, cap_d_keys, fireball_r_m, cloud_top_m, stem_radius_m, t_stab_s) are untouched.",
+
+	"_why_fb_temp_keys": "c1 sev3: dull red at 4 s, smoky top at 10 s. BlastPhysics curve to the second maximum (15.6 kK at 1 ms ... 8000 K at 0.16 s) with the thermal minimum at the measured Trinity 16 ms (research_values key_timings: 'breakaway / thermal minimum at about 16 ms', dims orange-red); after it the documented visible glow of SYNTHESIS 3 trinity #2: white-yellow to 1-2 s, orange-bright to ~15 s, dull red ~30 s. Starts at 1 ms because _keys_log scales values before the first key by sqrt(t/t0).",
+	"fb_temp_keys": [[0.001, 15600.0], [0.002, 10100.0], [0.004, 6500.0], [0.008, 4200.0], [0.016, 2900.0], [0.025, 4000.0], [0.05, 6000.0], [0.1, 7600.0], [0.16, 8000.0], [0.3, 6700.0], [0.5, 5700.0], [1.0, 5000.0], [3.0, 3800.0], [6.0, 3000.0], [10.0, 2500.0], [15.0, 2100.0], [25.0, 1500.0], [35.0, 1100.0], [45.0, 900.0]],
+	"_why_fb_fade_s": "c1 sev3: the ball dissolved into smoke from 2.4 s (default 1.5-6 t_fb_max). The whole dome is still luminous at 10 s (trinity_cloud_10s.jpg); SYNTHESIS 3 trinity #2.",
+	"fb_fade_s": [12.0, 30.0],
+	"_why_core": "c1 sev3: glow lobes around a dark centre at 10 s, no glow at 25 s. Wider hot vortex core (SYNTHESIS 0.6 -> 0.85) that stays orange to ~25 s and dull red at ~30 s (core 2300 K -> 950 K over 40 s: ~1350 K at 25 s, ~1160 K at 30 s; research: dull red about 30 s).",
+	"core_radius": 0.85,
+	"core_cool_s": 40.0,
+	"_why_roll": "SYNTHESIS 3 trinity #2 (0.3 -> 0). Legacy key: only the v1 volume shader reads it.",
+	"roll": 0.0,
+	"_why_skin": "c1 sev3: the smoke skin from ~1.3 s gave the dark swirl at 4 s and the smoky top at 10 s; Aeby / 10 s frames show luminous lobes with only darker clefts.",
+	"skin": 0.45,
+	"_why_fireball_noise_scale": "larger lobes (1.44 instead of 1.8 noise cells per radius): Aeby's several-second ball has ~5-7 big lobes across.",
+	"fireball_noise_scale": 8.0,
+	"_why_head_appear": "c1 sev2-3: orphan puffs on the 1.5 s dome and the 10 s 'skull' (render t2a: with the head dense from 8 s its unlit smoke puffs, displaced ~180 m out of the still opaque 2500 K ball, covered the ball's middle and left only the glowing torus lobes). Refs: the whole dome is luminous at ~10 s (trinity_cloud_10s, Aeby), dark smoke shows as the glow fades (bright to ~15 s). The smoke head thickens with the ball's fade (fb_fade_s 12-30): 7-20 s.",
+	"head_appear_s": [7.0, 20.0],
+	"_why_tint_time": "the violet/blue-white tint belongs to the first (UV) pulse; with 1.0 it tinted the white-yellow second maximum (0.15 s) too. cycle-3 request 1.0 -> 0.05 (showing it through the whiteout is S9).",
+	"tint_time": 0.05,
+
+	"_why_stem_fade": "c1 sev3: stem_fade_s [100, 420] removed the stem completely by 420 s (floating ball). DASA: still rising and connected at 10 min; SYNTHESIS 3 trinity #1.",
+	"stem_fade_s": [900.0, 1800.0],
+	"_why_stem_color": "c1 sev2: the noon stem was blue-grey smoke (albedo ~0.09 lets the blue aerial in-scatter dominate). Tan desert dust (SYNTHESIS 3 trinity #5 asked [0.28,0.22,0.16] = dust_color; render t2c at noon still gave a blue-grey (116,128,134) stem at 25 s, so the same brightness with a warmer pale-brown soil hue (t2d: [0.33,0.25,0.17] made the predawn stem 1.4x brighter than the cap); t2f: the noon stem stays (117,128,133) whatever the albedo, i.e. its blue is the 25 km haze over a weakly lit column: S12, not an art value). dark_base stays 0.8: in v2 it only darkens the cap underside (vol_march lowk), which the reviewer praised at 240 s; the stem's shadow side comes from self-shadowing.",
+	"stem_color": [0.30, 0.22, 0.14],
+	"_why_stem_twist": "research visual_signature: the stem twists left-handed (negative = clockwise seen from above going up).",
+	"stem_twist": -0.12,
+
+	"_why_cap_aspect": "c1 sev3: the 420 s cap read as a ball; SYNTHESIS 3 trinity #1 flattens the cap to aspect 0.5 by 420 s (top height unchanged: the centre follows top_keys). The billow re-inflation of flat caps is S8.",
+	"cap_aspect_keys": [[0.1, 0.95], [5.0, 0.95], [20.0, 0.8], [60.0, 0.65], [240.0, 0.55], [420.0, 0.5], [700.0, 0.47]],
+
+	"_why_no_tier2": "c1 asked for the ~3.8 km inversion shelf (three-layer late cloud). Render t2b: a tier2 disc there (opacity 0.4, R 1.8 km, 220 m half) draws a thin white halo ring around the stem at 420-600 s (hollow condensation shell, S8/S13), not a dusty layer; left out until the inversion shelf primitive exists [code].",
+
+	"_why_skirt": "c1 sev2: a grey cotton band across the whole frame (R ~1.6 km), never decaying, a lilac slab with vertical ends at 420 s. Refs (trinity_cloud_10s, trinity_aeby_color, tr_fireball_dome_dust_skirt): a low dark skirt ~1.5-2x the ball width, ~60-100 m tall (t2a: 2.5 gave a barely visible line at 25 s); review: dense within 0.6 km. Darker desert dust (SYNTHESIS 3 trinity #4 [0.15,0.12,0.09], v1 [0.17,0.13,0.09]; the v1 value because t2c at noon showed the 0.15 skirt as a charcoal (83,90,93) band), slumps and fades (x0.35 by 300 s).",
+	"skirt_max_r": 600.0,
+	"skirt_height": 3.0,
+	"skirt": 1.1,
+	"skirt_color": [0.17, 0.13, 0.09],
+	"skirt_fade_s": [30.0, 480.0],
+	"_why_dust_wall": "c1 sev2: the shock-raised dust ring added a full-width puffy band at 4-10 s; Trinity frames show only a thin bright low band there.",
+	"dust_wall": 0.5
+}

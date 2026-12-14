@@ -7,8 +7,8 @@ render_mode use_debanding;
 
 #include "res://shaders/atmos.gdshaderinc"
 
-global uniform float g_flash;          // global scattered flash 0..N
 global uniform float g_night;
+#include "res://shaders/sky_weather.gdshaderinc"
 
 uniform vec3 sun_dir = vec3(0.0, 0.5, -0.8);
 uniform float sun_intensity = 22.0;
@@ -32,6 +32,14 @@ const float R_OZ = 6385e3;         // ozone layer (tent profile peaking at 25 km
 const float OZ_COL = 15000.0;      // its vertical column (m of peak density)
 const vec3 MS_TINT = vec3(0.6, 0.8, 1.0);
 const vec3 MS_TINT_LOW = vec3(0.35, 0.6, 1.0);
+// ozone as a spherical shell (paths that graze the Earth below the horizon at twilight)
+const float OZ_IN = 6377.5e3;
+const float OZ_OUT = 6392.5e3;
+// twilight: with the sun below the horizon the low air is lit by the sunlit, ozone-filtered upper
+// atmosphere (multiple scattering): deep blue zenith, fading with the solar depression
+const vec3 TW_COL = vec3(0.22, 0.45, 1.0);
+const float TW_K = 0.0025;
+const float TW_DEG = 2.2;
 
 vec2 ray_sphere(vec3 ro, vec3 rd, float r) {
 	float b = dot(ro, rd);
@@ -63,12 +71,32 @@ float chapman_od(float r, float mu, float H) {
 	return H * (2.0 * exp(-(r0 - R_E) / H) * sqrt(0.5 * PI * r0 / H) - e * ch_up(r / H, -mu));
 }
 
+// Path length from radius r along cos(zenith) mu inside the sphere of radius R.
+float len_in(float r, float mu, float R) {
+	float D = r * r * (mu * mu - 1.0) + R * R;
+	if (D < 0.0) {
+		return 0.0;
+	}
+	float sq = sqrt(D);
+	if (r < R) {
+		return -r * mu + sq;
+	}
+	return mu < 0.0 ? 2.0 * sq : 0.0;
+}
+
 // Optical depth from p to the top of the atmosphere along L.
 vec3 light_tau(vec3 p, vec3 L, float bm) {
 	float r = length(p);
 	float mu = dot(p, L) / r;
 	float rr = min(r / R_OZ, 0.999);
 	float od_o = OZ_COL / sqrt(max(1.0 - rr * rr * (1.0 - mu * mu), 0.0081));
+	// sun below the horizon: the ozone shell along the grazing path (the flat formula above is only
+	// valid for paths that leave upward)
+	float k_sh = smoothstep(-0.03, 0.0, L.y);
+	if (k_sh < 1.0) {
+		float shell = max(len_in(r, mu, OZ_OUT) - len_in(r, mu, OZ_IN), 0.0);
+		od_o = mix(shell, od_o, k_sh);
+	}
 	return BETA_R * chapman_od(r, mu, H_R) + bm * 1.1 * chapman_od(r, mu, H_M) + ozone * BETA_O * od_o;
 }
 
@@ -92,6 +120,8 @@ vec3 scatter(vec3 rd, vec3 L, float intensity) {
 	// (at twilight the light reaching the low air is the blue upper sky, not the reddened sun)
 	vec3 tint = mix(MS_TINT_LOW, MS_TINT, smoothstep(0.05, 0.4, L.y));
 	vec3 ms = ms_strength * t_hi * tint * clamp(L.y * 4.0 + 0.6, 0.0, 1.0);
+	float dep = max(-degrees(asin(clamp(L.y, -1.0, 1.0))), 0.0);
+	ms += TW_COL * TW_K * exp(-dep / TW_DEG) * (1.0 - smoothstep(-0.02, 0.0, L.y));
 	vec3 tau_v = vec3(0.0);
 	vec3 sum_r = vec3(0.0);
 	vec3 sum_m = vec3(0.0);
@@ -132,12 +162,12 @@ vec3 stars(vec3 rd) {
 		vec3 cell = floor(p);
 		vec3 f = fract(p) - 0.5;
 		float h = hash13(cell + float(layer) * 17.0);
-		if (h > 0.985) {
-			float b = (h - 0.985) / 0.015;
+		if (h > 0.992) {
+			float b = (h - 0.992) / 0.008;
 			float d = length(f);
 			float tint = hash13(cell * 1.7);
 			vec3 sc = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), tint);
-			col += sc * b * b * smoothstep(0.35, 0.0, d) * (layer == 0 ? 3.0 : 1.2);
+			col += sc * b * b * exp(-d*d*32.0) * (layer == 0 ? 0.84 : 0.47);
 		}
 	}
 	return col;
@@ -152,22 +182,28 @@ void sky() {
 		col = scatter(rd_s, L, sun_intensity);
 	}
 	float y = max(rd.y, 0.0);
-	// night sky: moonlit scattering, airglow (brighter toward the horizon) and stars
+	// the whole sky lit by the fireball's flash (shared with the aerial perspective)
+	// A move to the porch can refresh the environment map exactly once.
+	// Keep transient color in the live sky, not in that cached reflection.
+	vec3 fsky = AT_CUBEMAP_PASS ? vec3(0.) : atm_flash_sky(rd_s);
+	col += fsky;
+	// night sky: moonlit scattering, airglow (brighter toward the horizon)
 	if (g_night > 0.0) {
 		vec3 M = normalize(moon_dir);
 		col += scatter(rd_s, M, 0.012) * g_night;
-		col += vec3(0.0010, 0.0014, 0.0026) * (1.0 + 1.5 * exp(-y * 8.0)) * g_night;
-		if (rd.y > 0.0) {
-			float sky_l = dot(col, vec3(0.3, 0.5, 0.2)) + g_flash * 0.4 + g_fireball_color.w * 0.002;
-			col += stars(rd) * star_intensity * smoothstep(0.0, 0.12, rd.y) * 0.02 / (1.0 + 50.0 * sky_l);
-		}
+		col += vec3(0.0064, 0.0099, 0.0161) * (1.0 + 1.25 * exp(-y * 8.0)) * g_night;
 		float md = dot(rd, M);
 		col += vec3(0.9, 0.9, 0.85) * smoothstep(0.99996, 0.99999, md) * 0.6 * g_night;
+	}
+	// stars (night, twilight), drowned by a bright sky
+	if (star_intensity > 0.0 && rd.y > 0.0) {
+		float sky_l = dot(col, vec3(0.3, 0.5, 0.2)) + (AT_CUBEMAP_PASS ? 0. : g_fireball_color.w * 0.002);
+		col += stars(rd) * star_intensity * smoothstep(0.055, 0.24, rd.y) * 0.013 / (1.0 + 50.0 * sky_l);
 	}
 	// horizon haze: blend into the colour the aerial perspective fades distant terrain into
 	// (EnvironmentCtl derives it from this sky, so the blend only removes the seam at the horizon)
 	float hz = exp(-y * 40.0) * 0.85;
-	col = mix(col, atm_haze_color(rd_s), hz);
+	col = mix(col, atm_base_haze_color(rd_s) + fsky, hz);
 	// sun disc, attenuated along the same path as the sky
 	if (!AT_CUBEMAP_PASS && L.y > -0.02) {
 		float sd = dot(rd, L);
@@ -177,19 +213,17 @@ void sky() {
 			col += disc * sun_tr * 4000.0 * step(-0.02, rd.y);
 		}
 	}
+	if (!AT_CUBEMAP_PASS && atmosphere_detail > 0.0) {
+		vec3 painted = weather_sky(max(col-fsky,vec3(0.0)),rd,POSITION,L,fsky);
+		col = mix(col,painted,atmosphere_detail);
+	}
 	// below the horizon: dim ground colour (mostly hidden by terrain)
 	if (rd.y < 0.0) {
 		col *= mix(1.0, 0.75, smoothstep(0.0, -0.2, rd.y));
 	}
 	// explosion glow scattered by the air around the fireball (normalised to the ball's radiance)
-	vec3 flash_col = vec3(0.9, 0.93, 1.0);
-	if (g_fireball_color.w > 0.0) {
-		if (!AT_CUBEMAP_PASS) {
-			col += atm_fireball_glow(POSITION, rd, 1.0);
-		}
-		// the whole-sky flash is the same light scattered again: half its colour, half sky blue
-		flash_col = normalize(mix(flash_col, atm_fireball_tint(POSITION), 0.5) * vec3(0.6, 0.8, 1.0) + 1e-4) * 0.95;
+	if (g_fireball_color.w > 0.0 && !AT_CUBEMAP_PASS) {
+		col += atm_fireball_glow(POSITION, rd, 1.0);
 	}
-	col += g_flash * flash_col * 0.4;
 	COLOR = col * exposure_bias;
 }

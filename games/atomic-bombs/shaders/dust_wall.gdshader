@@ -96,17 +96,20 @@ void fragment() {
 	float a = 0.0;
 	float lit = 1.0;
 	if (mode == 1) {
-		// a spurt of dust: taller than wide early, spreading and thinning, lumpy outline
+		// a spurt of soil: a narrow jet early (taller than wide, rooted at the ground), then a
+		// spreading, thinning plume; eroded by noise (no round disc, no lighter rim)
 		vec2 uv = v_uv;
-		float stretch = mix(0.75, 1.1, v_x);
-		vec2 e = vec2(uv.x / stretch, uv.y);
-		vec3 np = vec3(uv * 0.3 + v_seed, v_seed * 0.31 + v_x * 0.15);
-		float n = texture(noise_b, np).r * 0.6 + texture(noise_a, np * 2.7 + 0.5).r * 0.4;
-		float r = length(e) + (n - 0.5) * 0.6;
-		a = smoothstep(1.0, 0.1, r) * (0.5 + 0.7 * smoothstep(0.3, 0.8, n)) * v_a * opacity;
+		float stretch = mix(0.45, 1.0, sqrt(v_x));
+		// wider at the top than at the root
+		float wy = mix(0.55, 1.15, clamp(uv.y * 0.5 + 0.5, 0.0, 1.0));
+		vec2 e = vec2(uv.x / (stretch * wy), uv.y);
+		vec3 np = vec3(uv * vec2(0.35, 0.22) + v_seed, v_seed * 0.31 + v_x * 0.2);
+		float n = texture(noise_b, np).r * 0.55 + texture(noise_a, np * 2.9 + 0.5).r * 0.45;
+		float r = length(e) + (n - 0.5) * 0.9;
+		a = smoothstep(0.95, 0.2, r) * smoothstep(0.25, 0.65, n + 0.25 * (1.0 - r)) * v_a * opacity;
 		a *= clamp((scene_d - frag_d) / max(v_size * 0.35, 0.5), 0.0, 1.0);
-		// self-shadowed fresh soil: darker than the sunlit flat ground around it
-		lit = 0.4 + 0.25 * clamp(uv.y * 0.5 + 0.5, 0.0, 1.0) + 0.12 * n;
+		// sunlit top, self-shadowed root
+		lit = 0.5 + 0.35 * clamp(uv.y * 0.5 + 0.5, 0.0, 1.0) + 0.15 * n;
 	} else {
 		vec2 wp = v_world.xz - centre.xz;                 // metres from ground zero
 		vec2 rad = wp / max(length(wp), 1e-3);

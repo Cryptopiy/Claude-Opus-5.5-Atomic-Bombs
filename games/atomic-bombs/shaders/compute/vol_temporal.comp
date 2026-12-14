@@ -1,0 +1,70 @@
+// v2 explosion volume — temporal accumulation at low resolution.
+// The current march (jittered with a per-frame blue-noise offset) is blended into the history
+// reprojected with the previous frame's camera at the transmittance-weighted volume depth, after
+// clamping the history to the current 3x3 neighbourhood (premultiplied RGBA): no ghosting on
+// fast-changing early phases, converged noise when the view is steady. Reset on cuts/jumps.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#include "vol_params.glh"
+
+layout(set = 0, binding = 1) uniform sampler2D cur_color;
+layout(set = 0, binding = 2) uniform sampler2D cur_depth;
+layout(set = 0, binding = 3) uniform sampler2D hist_color;
+layout(rgba16f, set = 0, binding = 4) uniform restrict writeonly image2D out_hist;
+
+vec3 view_dir(vec2 uv) {
+	vec4 v = P.inv_proj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	v.xyz /= v.w;
+	return normalize(mat3(P.cam_basis) * v.xyz);
+}
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 lsize = ivec2(P.sizes.xy);
+	if (px.x >= lsize.x || px.y >= lsize.y) {
+		return;
+	}
+	vec4 cur = texelFetch(cur_color, px, 0);
+	if (P.frame_misc.y > 0.5 && P.frame_misc.y < 1.5) {
+		imageStore(out_hist, px, cur);
+		return;
+	}
+	if (P.frame_misc.y > 1.5) {
+		// nothing moved since the last frame: progressive average, same pixel, no clipping
+		vec4 h = texelFetch(hist_color, px, 0);
+		imageStore(out_hist, px, mix(h, cur, clamp(P.frame_misc.x, 1.0 / 256.0, 1.0)));
+		return;
+	}
+	vec4 mn = cur;
+	vec4 mx = cur;
+	vec4 m1 = vec4(0.0);
+	vec4 m2 = vec4(0.0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec4 c = texelFetch(cur_color, clamp(px + ivec2(x, y), ivec2(0), lsize - 1), 0);
+			mn = min(mn, c);
+			mx = max(mx, c);
+			m1 += c;
+			m2 += c * c;
+		}
+	}
+	// variance clipping box (tighter than min/max), intersected with min/max
+	m1 /= 9.0;
+	vec4 sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec4(0.0)));
+	vec4 lo = max(mn, m1 - 1.25 * sigma);
+	vec4 hi = min(mx, m1 + 1.25 * sigma);
+	vec2 uv = (vec2(px) + 0.5) / P.sizes.xy;
+	float vt = texelFetch(cur_depth, px, 0).r;
+	float d = vt < 1e11 ? vt : 1e6;
+	vec3 prel = view_dir(uv) * d;
+	vec4 pc = P.prev_view_proj * vec4(prel, 1.0);
+	vec2 puv = pc.w > 0.0 ? (pc.xy / pc.w) * 0.5 + 0.5 : vec2(-1.0);
+	vec4 res = cur;
+	if (all(greaterThanEqual(puv, vec2(0.0))) && all(lessThanEqual(puv, vec2(1.0)))) {
+		vec4 h = textureLod(hist_color, puv, 0.0);
+		h = clamp(h, lo, hi);
+		res = mix(h, cur, clamp(P.frame_misc.x, 0.02, 1.0));
+	}
+	imageStore(out_hist, px, res);
+}

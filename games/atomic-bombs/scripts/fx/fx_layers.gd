@@ -402,7 +402,9 @@ class DebrisLayer extends Node3D:
 	func _setup_puffs(rng: RandomNumberGenerator) -> void:
 		var prof := ex.prof
 		var hes := FxLayersLib.he_scale(prof)
-		var def_n := roundi(36.0 * sqrt(hes)) if prof.kind == ExplosionProfile.Kind.CONVENTIONAL_SURFACE else 0
+		# cased bombs throw a wide fan of casing fragments (~1-2 km/s): many small spurts of soil
+		# out to ~150-250 m (Mk 82 .. Mk 84), each appearing when its fragment lands (r / 1500 m/s)
+		var def_n := roundi(110.0 * sqrt(hes)) if prof.kind == ExplosionProfile.Kind.CONVENTIONAL_SURFACE else 0
 		var n := int(prof.a("frag_puffs", def_n))
 		if n <= 0:
 			return
@@ -421,11 +423,11 @@ class DebrisLayer extends Node3D:
 			var px := ex.gz.x + cos(az) * rr
 			var pz := ex.gz.z + sin(az) * rr
 			var pos := Vector3(px, TerrainMath.height(px, pz), pz) - ex.gz
-			# fragments (~1-2 km/s) land within ~0.1-0.5 s, the near ones first
-			var t_birth := 0.1 + 0.25 * rr / r_max + rng.randf() * 0.15
-			var s := rng.randf_range(2.5, 4.5) * sqrt(hes)
+			# fragments (~1-2 km/s, low angles) land at about r / 1500 m/s, the near ones first
+			var t_birth := 0.01 + rr / 1500.0 + rng.randf() * 0.04
+			var s := rng.randf_range(3.0, 6.0) * sqrt(hes) * lerpf(1.0, 0.7, rr / r_max)
 			mm.set_instance_transform(i, Transform3D(Basis(), pos))
-			mm.set_instance_custom_data(i, Color(t_birth, s, s * 0.6, rng.randf() * 10.0))
+			mm.set_instance_custom_data(i, Color(t_birth, s, s * 0.9, rng.randf() * 10.0))
 		# the puffs are the ground itself thrown up: soil colour, not the pale dust-wall colour
 		var dc: Array = prof.a("ground_color", [0.55, 0.47, 0.38])
 		for part in 2:
@@ -441,7 +443,7 @@ class DebrisLayer extends Node3D:
 			m.set_shader_parameter("noise_a", FxResources.noise_fbm())
 			m.set_shader_parameter("dust_col", Vector3(dc[0], dc[1], dc[2]))
 			m.set_shader_parameter("puff_life", float(prof.a("frag_puff_life", 3.0)))
-			m.set_shader_parameter("opacity", 0.9)
+			m.set_shader_parameter("opacity", 1.0)
 			inst.material_override = m
 			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			inst.extra_cull_margin = 5000.0
@@ -454,6 +456,13 @@ class DebrisLayer extends Node3D:
 	func update(t: float) -> void:
 		var off := FxLayersLib.is_off("debris")
 		mmi.visible = not off
+		# clods inside the dust column / cap are in its shadow (values set by _update_volume)
+		var st := ex.vol.get_v4("stem")
+		var hd := ex.vol.get_v4("head")
+		var hs := ex.vol.get_v4("head_shape")
+		mat.set_shader_parameter("gz", ex.gz)
+		mat.set_shader_parameter("shade_stem", Vector4(st.y, st.z, st.w if st.z > 0.0 else 0.0, 0.0))
+		mat.set_shader_parameter("shade_head", Vector4(hd.y, hd.w, hs.z if hd.w > 0.0 else 0.0, 0.0))
 		for p in puffs:
 			p.visible = not off
 		for m in puff_mats:

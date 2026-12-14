@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1_game"]
+[ext_resource type="Script" path="res://scripts/video/movie_entry.gd" id="2_size"]
+
+[node name="Main" instance=ExtResource("1_game")]
+
+[node name="MovieFormat" type="Node" parent="."]
+script = ExtResource("2_size")

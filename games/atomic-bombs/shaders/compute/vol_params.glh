@@ -1,0 +1,77 @@
+// v2 explosion volume: shared parameter block (std140, binding 0 of set 0 in every pass).
+// Packed by scripts/fx/volume_params.gd in EXACTLY this order (every member is a vec4 or a mat4,
+// so the std140 offsets are simply 16 bytes per vec4). Positions are LOCAL: metres relative to
+// ground zero (origin.xyz in world space) unless the name says world.
+
+#define PI 3.14159265358979
+
+layout(set = 0, binding = 0, std140) uniform VolParamsBlock {
+	// ---- view (filled by VolumeFX in the render callback)
+	mat4 inv_proj;        // depth-buffer NDC (xy -1..1, z = raw depth) -> view space
+	mat4 cam_basis;       // view -> world rotation (translation unused)
+	mat4 prev_view_proj;  // (world - current camera position) -> previous frame NDC
+	vec4 cam_local;       // camera position relative to ground zero; w = frame index
+	vec4 sizes;           // xy = low-res size, zw = full-res size
+	vec4 frame_misc;      // x = temporal blend, y = history reset (1), z = jitter on (1), w = low-res scale
+	// ---- explosion (filled by Explosion through VolumeParams)
+	vec4 origin;          // ground zero (world), w = age (s)
+	vec4 box_min;         // march box (local), w = seed
+	vec4 box_max;         // w = step count (quality scaled)
+	vec4 lbox_min;        // light volume box min (local), w = 1 when the light volume is valid
+	vec4 lbox_max;        // light volume box max (local), w = voxel size (m)
+	vec4 lv_dims;         // light volume dims xyz, w = march steps of the light rays
+	vec4 sun_dir;        // toward the light, w = night 0..1
+	vec4 sun_light;       // rgb sun (or moon) colour x energy, w = exposure
+	vec4 ambient;         // rgb sky ambient (scaled), w = humidity 0..1
+	vec4 fog;             // g_fog: x haze extinction, y haze scale height, z rayleigh extinction, w ground y (world)
+	vec4 fog_color;       // g_fog_color
+	vec4 fog_sun;         // g_fog_sun
+	vec4 fireball_local;  // fireball light centre (local), w = radius
+	vec4 fireball_color;  // g_fireball_color: rgb colour, w intensity
+	vec4 fb;              // fireball centre (local), w = radius
+	vec4 fb_look;         // temperature K, emission scale, noise amp (rel), opacity
+	vec4 fb_shape;        // y squash, rapatronic mottling, noise scale, smoke skin
+	vec4 fb_tint;         // additive tint rgb, w strength
+	vec4 fb_misc;         // x = flat cut y (local), y = HE flame 0/1, z = HE: unburnt FAE aerosol (ignition front + 1, 0 = none) / nuclear: thermal-minimum weight 0..1 (display knee), w = HE flame churn phase / nuclear surface roughness 0..1
+	vec4 head;            // head centre (local), w = horizontal radius
+	vec4 head_shape;      // half thickness, torus 0..1, density, roll (legacy)
+	vec4 head_col_a;      // early colour rgb, w = mix to colour b
+	vec4 head_col_b;      // late colour rgb, w = dark base amount
+	vec4 head_heat;       // core temperature K, glow strength, glow radius rel, noise cell rel
+	vec4 head_detail;     // noise amp rel, billow sharpness, erosion, NO2 amount 0..1
+	vec4 vortex;          // x ring radius rel R, y core radius rel H, z accumulated core angle Phi (rad, CPU table), w phase length Phi_P (rad)
+	vec4 stem;            // bottom y, top y, radius, density
+	vec4 stem_shape;      // base flare, waist, hollow wall rel, rise speed (m/s)
+	vec4 stem_col;        // rgb, w = vertical noise stretch
+	vec4 stem_misc;       // x cone, y top flare, z twist, w wobble
+	vec4 stem_wake;       // dust front y, wake bottom y, wake density rel, dust ramp
+	vec4 misc;            // x head lobes, y column detail, z skirt front (base surge), w churn (cells/s)
+	vec4 dome_col;        // rgb (< 0: ground colour), w = soot (darkening of dusty parts) 0..1
+	vec4 dome_u;          // soil heave: radius, height, crack amount, unused
+	vec4 skirt;           // outer radius, height, density, inner radius rel
+	vec4 skirt_col;       // rgb, w = inflow (afterwind) amount
+	vec4 rings[4];        // y, radius, half thickness, opacity
+	vec4 ice;             // centre y, radius, half height, opacity
+	vec4 ice2;
+	vec4 ground_col;      // rgb, w = ground-bounce art scale (vol_march)
+	vec4 wind;            // drift velocity (m/s) xyz, w = reference height
+	vec4 dust;            // dust wall: x front ground radius, y height, z opacity, w raggedness
+	vec4 dust_misc;       // x lean, y precursor height (m), z precursor lead (m), w = lofted tail length behind the front (m)
+	vec4 dust_col;        // rgb, w = negative-phase inflow 0..1
+	vec4 wilson;          // x radius, y flatten, z wall thickness rel, w optical depth
+	vec4 wilson_misc;     // x evaporation, y clear y rel, z discs, w centre y (local)
+	vec4 shock;           // x slant radius of the front, y centre y (local), z index step dn (x art amount), w optical thickness (m)
+	vec4 shock_misc;      // x triple-point height at the front (m, 0 = regular reflection), y condensation amount, z condensation width (m), w max background shift (px at 1080 lines)
+	vec4 shock_refl;      // reflected front (image point at -y): x slant radius (0 = none), y index step dn, z Mach-stem formation ground range (m), w Mach-stem dn gain
+	vec4 shock_rim;       // x schlieren rim gain (relative luminance), y physical dn of the incident front, z reflected-front rim gain, w unused
+	vec4 haze;            // heat haze: x strength, y radius, z local centre, w emission reduction
+	vec4 debug;           // x mode
+	vec4 roil;            // sculpted rim, base curl, stem pulsation, shoulder width
+	vec4 plume;           // age phase, reflected colour, surface roughness, shoulder level
+	vec4 weather;         // solar direction (including below horizon), layer blend
+	vec4 flash_irr;       // shared with g_fb_irr in atmos.gdshaderinc
+	vec4 flash_dir;       // shared with g_fb_light
+} P;
+
+float age() { return P.origin.w; }
+float seed() { return P.box_min.w; }

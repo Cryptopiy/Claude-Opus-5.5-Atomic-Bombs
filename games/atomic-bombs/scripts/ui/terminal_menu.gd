@@ -9,6 +9,8 @@ signal setting_changed(key: String, value: Variant)
 signal reset_pressed
 signal quit_pressed
 signal close_pressed
+signal home_pressed
+signal controls_pressed
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const MODELS_PATH := "res://scripts/bombs/bomb_models.gd"
@@ -128,8 +130,17 @@ var _lang_group := ButtonGroup.new()
 var _grain_cb: CheckBox
 var _clouds_cb: CheckBox
 var _hud_cb: CheckBox
+# v2 video tools (scripts/video/video_settings.gd)
+var _vid_view_opt: OptionButton
+var _vid_win_opt: OptionButton
+var _vid_slow_cb: CheckBox
+var _vid_rings_cb: CheckBox
+var _vid_scale_cb: CheckBox
+var _vid_cd_cb: CheckBox
+var _vid_tc_cb: CheckBox
 
 # header / misc
+var home_button: Button
 var _clock_l: Label
 var _cursor_l: Label
 var _confirm: Control
@@ -274,6 +285,7 @@ func sync_from_game() -> void:
 	_grain_cb.set_pressed_no_signal(Game.film_grain)
 	_clouds_cb.set_pressed_no_signal(Game.high_clouds)
 	_hud_cb.set_pressed_no_signal(Game.hud_visible)
+	_sync_video()
 	if absf(Game.distance_km - dist_km) > 1e-4:
 		dist_km = clampf(Game.distance_km, D_MIN, D_MAX)
 		_dist_slider.set_value_no_signal(km_to_slider(dist_km))
@@ -561,6 +573,9 @@ func _build_header() -> Control:
 	hb.add_child(_label("ui.status", UiTheme.FONT_SMALL, UiTheme.GREEN_DIM))
 	_clock_l = _plain_label("00:00:00", UiTheme.FONT_SIZE, UiTheme.AMBER)
 	hb.add_child(_clock_l)
+	home_button = _button("home.return", func() -> void: home_pressed.emit())
+	home_button.hide()
+	hb.add_child(home_button)
 	hb.add_child(_button("ui.btn_close", func() -> void: close_pressed.emit()))
 	hb.add_child(_button("ui.btn_reset", func() -> void: reset_pressed.emit()))
 	hb.add_child(_button("ui.btn_quit", func() -> void: quit_pressed.emit()))
@@ -655,12 +670,11 @@ func _build_keys() -> Control:
 	grid.add_theme_constant_override("v_separation", 2)
 	var items := [
 		["keycap.mouse", "key.mouse", true], ["keycap.wheel", "key.wheel", true],
+		["W / S", "key.lean", false], ["Home", "key.home", false],
 		["Tab", "key.tab", false], ["keycap.space", "key.space", true],
-		["[ ]", "key.brackets", false], ["R", "key.r", false],
-		["C", "key.c", false], ["1–4", "key.num", false],
-		["T", "key.t", false], ["H", "key.h", false],
-		["F1", "key.f1", false], ["F12", "key.f12", false],
-		["F11", "key.f11", false], ["Esc", "key.esc", false],
+		["G", "key.wait", false], ["R", "key.r", false],
+		["V", "ctrl.cam", false], ["F1", "key.f1", false],
+		["F6", "key.mic", false], ["Esc", "key.esc", false],
 	]
 	for it in items:
 		var cap: Label
@@ -674,6 +688,10 @@ func _build_keys() -> Control:
 		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(d)
 	v.add_child(grid)
+	var help := _button("ctrl.open", func(): controls_pressed.emit())
+	help.add_theme_color_override("font_color", UiTheme.AMBER)
+	help.custom_minimum_size.y = 42
+	v.add_child(help)
 	return s[0]
 
 
@@ -953,7 +971,78 @@ func _build_settings() -> Control:
 	row2.add_child(_clouds_cb)
 	_hud_cb = _check("set.hud", "hud")
 	row2.add_child(_hud_cb)
+
+	# v2 video tools: view, slow motion of the first instants, overlays
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 5)
+	v.add_child(row3)
+	row3.add_child(_caption("set.video", 128))
+	_vid_view_opt = OptionButton.new()
+	_vid_view_opt.focus_mode = Control.FOCUS_NONE
+	_vid_view_opt.custom_minimum_size = Vector2(270, 0)
+	for i in VideoSettings.MENU_VIEWS.size():
+		_vid_view_opt.add_item(VideoSettings.view_label(String(VideoSettings.MENU_VIEWS[i])), i)
+	_vid_view_opt.item_selected.connect(_on_vid_view)
+	row3.add_child(_vid_view_opt)
+	row3.add_child(VSeparator.new())
+	_vid_slow_cb = _check("set.vid_slowmo", "vid_slowmo")
+	row3.add_child(_vid_slow_cb)
+	_vid_win_opt = OptionButton.new()
+	_vid_win_opt.focus_mode = Control.FOCUS_NONE
+	_vid_win_opt.custom_minimum_size = Vector2(200, 0)
+	for i in VideoSettings.WINDOWS.size():
+		_vid_win_opt.add_item(Game.tr_key("vwin." + String(VideoSettings.WINDOWS[i])), i)
+	_vid_win_opt.item_selected.connect(_on_vid_window)
+	row3.add_child(_vid_win_opt)
+	row3.add_child(VSeparator.new())
+	_vid_rings_cb = _check("set.vid_rings", "vid_rings")
+	row3.add_child(_vid_rings_cb)
+	_vid_scale_cb = _check("set.vid_scale", "vid_scale")
+	row3.add_child(_vid_scale_cb)
+	_vid_cd_cb = _check("set.vid_countdown", "vid_countdown")
+	row3.add_child(_vid_cd_cb)
+	# timecode: on = always the full panel, off = auto (the badge while slow motion runs)
+	_vid_tc_cb = _check("set.vid_timecode", "vid_timecode")
+	row3.add_child(_vid_tc_cb)
+	_sync_video()
 	return s[0]
+
+
+## v2 video: the view / slow-motion window chosen in the menu (VideoDirector applies it).
+func _on_vid_view(idx: int) -> void:
+	if _syncing:
+		return
+	var v := String(VideoSettings.MENU_VIEWS[clampi(idx, 0, VideoSettings.MENU_VIEWS.size() - 1)])
+	VideoSettings.set_value("view", v)
+	setting_changed.emit("vid_view", v)
+
+
+func _on_vid_window(idx: int) -> void:
+	if _syncing:
+		return
+	var w := String(VideoSettings.WINDOWS[clampi(idx, 0, VideoSettings.WINDOWS.size() - 1)])
+	VideoSettings.set_value("slowmo_window", w)
+	setting_changed.emit("vid_window", w)
+
+
+## v2 video: pull VideoSettings (hotkeys, command line) into the controls without emitting.
+func _sync_video() -> void:
+	if _vid_view_opt == null:
+		return
+	var was := _syncing
+	_syncing = true
+	var vi := VideoSettings.MENU_VIEWS.find(VideoSettings.view)
+	if vi >= 0 and _vid_view_opt.selected != vi:
+		_vid_view_opt.select(vi)
+	var wi := VideoSettings.WINDOWS.find(VideoSettings.slowmo_window)
+	if wi >= 0 and _vid_win_opt.selected != wi:
+		_vid_win_opt.select(wi)
+	_vid_slow_cb.set_pressed_no_signal(VideoSettings.slowmo)
+	_vid_rings_cb.set_pressed_no_signal(VideoSettings.rings)
+	_vid_scale_cb.set_pressed_no_signal(VideoSettings.scale)
+	_vid_cd_cb.set_pressed_no_signal(VideoSettings.countdown)
+	_vid_tc_cb.set_pressed_no_signal(VideoSettings.timecode == "full")
+	_syncing = was
 
 
 func _check(key: String, setting: String) -> CheckBox:
@@ -1483,6 +1572,8 @@ func _on_check(on: bool, setting: String) -> void:
 			Game.high_clouds = on
 		"hud":
 			Game.hud_visible = on
+		"vid_slowmo", "vid_rings", "vid_scale", "vid_countdown", "vid_timecode":
+			VideoSettings.set_value(setting.substr(4), on)
 	setting_changed.emit(setting, on)
 
 
@@ -1493,6 +1584,10 @@ func _on_language_changed() -> void:
 			o.set(String(e[2]), Game.tr_key(String(e[1])))
 	for i in 4:
 		_quality_opt.set_item_text(i, Game.tr_key("q." + String(Game.QUALITY_NAMES[i])))
+	for i in VideoSettings.MENU_VIEWS.size():
+		_vid_view_opt.set_item_text(i, VideoSettings.view_label(String(VideoSettings.MENU_VIEWS[i])))
+	for i in VideoSettings.WINDOWS.size():
+		_vid_win_opt.set_item_text(i, Game.tr_key("vwin." + String(VideoSettings.WINDOWS[i])))
 	_syncing = true
 	_lang_btns[0].set_pressed_no_signal(Game.lang == "ru")
 	_lang_btns[1].set_pressed_no_signal(Game.lang == "en")
@@ -1567,7 +1662,7 @@ func _process(_delta: float) -> void:
 ## outside 0.5..200 km) do not trigger a re-sync every poll.
 func _game_snapshot() -> Array:
 	return [Game.tod, Game.humidity, Game.quality, Game.film_grain, Game.high_clouds, Game.hud_visible,
-		Game.distance_km, Game.azimuth_deg, Game.lang]
+		Game.distance_km, Game.azimuth_deg, Game.lang, VideoSettings.version]
 
 
 func _poll_game() -> void:

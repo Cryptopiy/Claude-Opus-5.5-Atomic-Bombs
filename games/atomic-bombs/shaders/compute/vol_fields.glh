@@ -1,0 +1,1595 @@
+// v2 explosion volume: analytic density fields (fireball, mushroom head, stem / column, skirt /
+// base surge, condensation rings, ice caps, soil dome, ground dust wall, Wilson shell).
+// Ported from shaders/explosion_volume.gdshader (v1) with the v2 changes:
+//  * the cap's noise is advected by a vortex-ring flow (Lamb-Oseen core, accumulated angle, two-phase flow noise),
+//    not rigidly rotated; a slow curl-like warp keeps the surfaces boiling
+//  * noise lookups are filtered by the ray footprint (no sparkle far away, no IGN screen door)
+//  * fireball noise built from the UNSQUASHED coordinates (no torn-paper streaks on flat flames)
+//  * skirts get azimuthal and height noise (no flat full-frame bands); rings get a displaced,
+//    frayed outline; ejecta crowns get many more jets (no two-horned 'tulips')
+//  * the dust wall and the Wilson shell are part of the same volume (correct mutual occlusion)
+// Requires (declared by the including pass): sampler3D noise_a, noise_b (96^3, repeat, mipmapped),
+// the parameter block P (vol_params.glh) and the global float g_fpm (ray footprint in metres).
+
+float g_fpm = 1.0;   // set by the marcher per sample: world size of one pixel at the sample
+// set by the marcher around its near-light detail taps (1.5 light voxels toward the sun in 2-3
+// taps): the finest head / stem octaves are far below the taps' spacing there (only noise in the
+// optical depth) and are not fetched
+bool g_tap = false;
+
+// set by dust_density for the last sample (the analytic self-shadow in dust_tau): top (m) and mean
+// relative density of the local dust column, the sample's own relative density, its distance (m)
+// behind the leading edge of the dust and the length (m) of dust still behind it toward ground zero
+float g_du_top = 0.0;
+float g_du_mean = 0.0;
+float g_du_loc = 0.0;
+float g_du_x = 0.0;
+float g_du_in = 0.0;
+
+float smin(float a, float b, float k) {
+	float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+	return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float sd_ellipsoid(vec3 p, vec3 r) {
+	float k0 = length(p / r);
+	float k1 = length(p / (r * r));
+	return k0 * (k0 - 1.0) / max(k1, 1e-6);
+}
+
+// noise lookups; fpn = footprint of one pixel in noise-texture units (1 unit = one tile)
+float nlod(float fpn) {
+	return clamp(log2(max(fpn * 96.0, 1e-4)), 0.0, 6.0);
+}
+float nlf(vec3 p) { return textureLod(noise_a, p, 0.0).r; }
+float nbl(vec3 p) { return textureLod(noise_b, p, 0.0).r; }
+float nlf_f(vec3 p, float fpn) { return textureLod(noise_a, p, nlod(fpn)).r; }
+float nbl_f(vec3 p, float fpn) { return textureLod(noise_b, p, nlod(fpn)).r; }
+// a filtered octave fades to its mean (0.5) once it is below the pixel footprint (no shimmer)
+float nbl_o(vec3 p, float fpn) {
+	float v = nbl_f(p, fpn);
+	return mix(v, 0.5, smoothstep(0.35, 1.0, fpn * 6.0));
+}
+
+// nbl_o without the fetch once the footprint has faded the octave to its mean (far clouds)
+float nbl_oc(vec3 p, float fpn) {
+	return fpn * 6.0 >= 1.0 ? 0.5 : nbl_o(p, fpn);
+}
+
+mat3 rot_oct() {
+	// rotated lookups so lattice directions of different octaves never line up
+	return mat3(vec3(0.80, 0.36, -0.48), vec3(-0.60, 0.48, -0.64), vec3(0.0, 0.80, 0.60));
+}
+
+// ------------------------------------------------------------------ wind
+// the stem and skirt shear with height; the head, fireball, rings and caps drift rigidly with
+// the wind at the head's height (v1 D018)
+// column kinds pass the crown state in stem_wake (x = 1e9 flag): y = jet amount, z = jet presence,
+// w = crown weight (1 = ejecta crown, 0 = dispersing trail column). misc.z = is_column_kind(): a
+// non-column cloud whose stem has not started yet must never read as a column burst (review r1:
+// MOAB / Ivy Mike / B83 / Bravo popped in colour and shape when their stem front appeared)
+bool column_mode() {
+	return P.misc.z > 0.5 && P.stem_wake.x >= 1.0e8;
+}
+
+// 1 when a column runs up through its cloud (Sedan's dust column), 0 when it ends under it
+float stem_through() {
+	if (P.head.w <= 0.0 || P.stem.z <= 0.0) {
+		return 0.0;
+	}
+	return smoothstep(P.head.y, P.head.y + P.head_shape.x * 0.5, P.stem.y);
+}
+
+vec3 wind_head(vec3 p0) {
+	float hy = clamp(max(P.head.y, P.fb.y) / max(P.wind.w, 1.0), 0.0, 1.5);
+	if (column_mode()) {
+		// a cloud that is the top of its dust column shears with the column (a rigid cloud on a
+		// sheared column overhung it downwind: Sedan's 'boot' / hook, c1 review)
+		hy = mix(hy, clamp(p0.y / max(P.wind.w, 1.0), 0.0, 1.5), stem_through());
+	}
+	vec3 p = p0;
+	p.xz -= P.wind.xz * age() * hy;
+	return p;
+}
+
+// 1 when the stem top reaches into the head (wake, trail, connected dust column), 0 when a gap of
+// more than ~one head half-thickness separates them (detached dust column, climbing dust front)
+float stem_connect() {
+	if (P.head.w <= 0.0 || P.stem.z <= 0.0) {
+		return 0.0;
+	}
+	float gap = (P.head.y - P.head_shape.x) - P.stem.y;
+	return 1.0 - smoothstep(0.0, max(P.head_shape.x, 1.0), gap);
+}
+
+vec3 wind_stem(vec3 p0) {
+	float hy = clamp(max(P.head.y, P.fb.y) / max(P.wind.w, 1.0), 0.0, 1.5);
+	float wy = clamp(p0.y / max(P.wind.w, 1.0), 0.0, 1.5);
+	// only a stem that is connected to the head bends into the head's drift at its top (c1: the
+	// detached B61-12 dust column hooked sideways into the drift of a head 1 km above it)
+	float ck = stem_connect();
+	if (column_mode()) {
+		// a column that runs up through its cloud shears with it as one body (wind_head): bending
+		// its top into a rigid drift drew Sedan's 'boot'
+		ck *= 1.0 - stem_through();
+	}
+	if (ck > 0.0) {
+		wy = mix(wy, hy, smoothstep(0.8 * P.stem.y, P.stem.y, p0.y) * ck);
+	}
+	vec3 p = p0;
+	p.xz -= P.wind.xz * age() * wy;
+	return p;
+}
+
+vec4 hash4(float x) {
+	return fract(sin(vec4(x * 12.9898, x * 78.233, x * 37.719, x * 93.989)) * 43758.5453);
+}
+
+// ------------------------------------------------------------------ analytic shapes
+// typical size of the active structures (step margins; the march skips empty space up to 0.4 of it
+// short of the nearest structure)
+float scale_hint() {
+	return max(max(min(P.head.w, P.head_shape.x * 2.0), P.fb.w), max(P.stem.z * 2.0, P.skirt.y * 2.0));
+}
+
+// Largest lump displacement of an HE flame in units of its noise amplitude (flame_xlim): the bound
+// shared by the empty-space skip (sdf_fireball) and the early-out of fireball_density.
+const float FL_XMAX = 1.2;
+
+float sdf_fireball(vec3 p) {
+	if (P.fb.w <= 0.0) {
+		return 1e9;
+	}
+	vec3 q = p - P.fb.xyz;
+	q.y /= P.fb_shape.x;
+	float R = P.fb.w;
+	float k = min(P.fb_shape.x, 1.0);
+	float amp = P.fb_look.z;
+	// conservative for the empty-space skip, matching the bounds in fireball_density (lumps beyond
+	// the skip margin would be cut): nuclear lumps <= 1.25 amp R plus the density edge; HE lumps
+	// <= FL_XMAX amp R (x1.4 in an unburnt aerosol), plus <= 0.24 R of churned dust in the base
+	// zone of a ground flame (a slab within 1.5 hb of the terrain)
+	if (P.fb_misc.y <= 0.0) {
+		return (length(q) - R * (1.06 + 1.25 * amp)) * k;
+	}
+	float ext = 1.03 + FL_XMAX * amp * (P.fb_misc.z > 0.0 ? 1.4 : 1.0);
+	float d = (length(q) - R * ext) * k;
+	float sq = P.fb_shape.x;
+	float hb = R * sq * 0.3;
+	if (P.fb.y - R * sq < hb * 0.5) {
+		d = min(d, max((length(q) - R * (ext + 0.24)) * k, p.y - hb * 1.5));
+	}
+	// The bound above is exact, but the march still steps through its skip margin (0.4 scale_hint
+	// >= 0.4 R) outside it, an empty shell (FOAB 0.3 s: +0.25 ms). Most of that margin is given
+	// back: a skip still stops 0.9 * 0.4 sh - (0.36 sh - 0.16 R) = 0.16 R short of the bound, more
+	// than one step (<= R/8)
+	return d + 0.36 * scale_hint() - 0.16 * R;
+}
+
+float sdf_head_base(vec3 q) {
+	float R = P.head.w;
+	float H = P.head_shape.x;
+	float tor_k = P.head_shape.y;
+	// (the flatter crown of a cloud its dust column runs up through, Sedan, is in the profile's
+	// head_state: ExplosionProfile._column_head, key col_through_flat)
+	float blob = sd_ellipsoid(q, vec3(R, H, R));
+	if (P.misc.x > 0.0) {
+		// three seeded lobes: a lumpy, asymmetric silhouette instead of one ellipsoid ball
+		float sa = seed() * 2.399;
+		// a column burst's cloud tops its column: lobes stay near the axis (one lobe offset by
+		// 0.4 R overhung Sedan's leaning column on one side: a 'boot' / hook, c1 review)
+		// (wider lobes keep the cloud's reach at ~1.1 R: same size, no one-sided bulge)
+		float lo = column_mode() ? 0.4 : 1.0;
+		float lw = 1.0 + 0.6 * (1.0 - lo);
+		vec3 o1 = vec3(cos(sa) * R * 0.42 * lo, H * 0.12, sin(sa) * R * 0.42 * lo);
+		vec3 o2 = vec3(cos(sa + 2.3) * R * 0.38 * lo, -H * 0.18, sin(sa + 2.3) * R * 0.38 * lo);
+		vec3 o3 = vec3(cos(sa + 4.2) * R * 0.30 * lo, H * 0.28, sin(sa + 4.2) * R * 0.30 * lo);
+		float l1 = sd_ellipsoid(q - o1, vec3(R * 0.68 * lw, H * 0.78, R * 0.62 * lw));
+		float l2 = sd_ellipsoid(q - o2, vec3(R * 0.62 * lw, H * 0.70, R * 0.66 * lw));
+		float l3 = sd_ellipsoid(q - o3, vec3(R * 0.55 * lw, H * 0.72, R * 0.58 * lw));
+		float lob = smin(smin(l1, l2, H * 0.25), l3, H * 0.25);
+		blob = mix(blob, lob, P.misc.x);
+	}
+	float rxz = length(q.xz);
+	if (tor_k < 0.001) {
+		return blob;
+	}
+	// A broad cap has a broad roll. The cross section expands radially as
+	// the top flattens. Leave a recess under the rising center, with a soft
+	// transition to the rolling banks at the sides. A spherical subtraction
+	// scaled by R used to cut right through the bottom of wide, thin caps.
+	float k = P.roil.x;
+	float u = rxz / R;
+	vec3 body = vec3(q.x / R, q.y / H, q.z / R);
+	vec3 flow = body * vec3(0.276, 0.113, 0.276) + vec3(0.313, 0.523, 0.177) * seed();
+	flow.y -= P.plume.x * 0.063;
+	float swelling = nlf(flow) - 0.5;
+	float curl = nbl(flow * 1.245 + 0.269) - 0.48;
+	float lobes = (swelling * 0.78 + curl * 0.54) * k;
+	float roundness = 1.0 - smoothstep(1.7, 3.2, R / max(H, 1.0));
+	vec3 upper = q;
+	upper.y -= H * (0.18 + 0.11 * roundness + 0.23 * lobes);
+	upper.xz += H * k * (0.13 + q.y / H * 0.08) * vec2(sin(seed()), cos(seed()));
+	float dw = R * (0.88 - 0.10 * roundness);
+	float dome = sd_ellipsoid(upper, vec3(dw, H * (0.78 - 0.10 * roundness), dw));
+	float a = clamp(P.vortex.x, 0.45, 0.78);
+	float r_minor = R * (0.98 - a);
+	float hang = P.roil.y * smoothstep(0.25, 0.73, u);
+	vec2 section = vec2((rxz - (a + lobes * 0.14) * R) / r_minor,
+			(body.y + 0.145 + hang * 0.14 + lobes * 0.31) / (0.615 + lobes * 0.18));
+	float tor = (length(section) - 1.0) * min(H * 0.62, r_minor);
+	float mush = smin(dome, tor, H * (0.34 - roundness * 0.1));
+	return mix(blob, mush, tor_k);
+}
+
+float sdf_head(vec3 p) {
+	if (P.head.w <= 0.0) {
+		return 1e9;
+	}
+	// The empty-space stepper only needs a conservative, cheap bound.
+	vec3 q = p - P.head.xyz;
+	return max(length(q.xz) - 1.085 * P.head.w, abs(q.y) - 1.10 * P.head_shape.x);
+}
+
+// a 1D noise along the stem height, read on a skewed line through the tiling noise volume (a line
+// along one texture axis repeats every tile: the v2.0 stems showed the same bolus / twist every
+// ~2 stem radii, a regular 'corkscrew rope'). One unit of u crosses one tile, i.e. 4 cells of the
+// coarsest fbm octave: features ~ 1/4 unit of u.
+float stem_line_noise(float u, float off) {
+	return nlf(vec3(u * 0.383 + off, u, u * 0.617 + seed() * 0.29));
+}
+
+// Weight 0..1 of the cap's inflow neck at height y: the stem widens into the cap where it joins
+// it (the converging inflow under the vortex ring), instead of a constant-width pipe ending in a
+// hard colour break (c1: 'cumulus on a rope', 'Q-tip'). Short (0.6 cap half-thickness under the
+// underside), so the cap's own billows overlap the junction (r1 review: a long k^2 funnel up to 6
+// stem radii wide read as a smooth CG 'martini glass' on RDS-37 / Ivy King / Test 219).
+float stem_neck_k(float y) {
+	float ck = stem_connect();
+	if (ck <= 0.0) {
+		return 0.0;
+	}
+	float hb = P.head.y - P.head_shape.x * 0.55;
+	float span = P.head_shape.x * (column_mode() ? 1.0 : 1.28);
+	// a column that runs up through its cloud (Sedan) flares into it over its upper half: a
+	// spreading dust tower, not a round knob on a pole (c1: 'leaning shaft topped by a knob')
+	float thr = column_mode() ? stem_through() : 0.0;
+	span = mix(span, max(span, (hb - P.stem.x) * 0.5), thr);
+	float k = smoothstep(hb - span, hb + P.head_shape.x * 0.25, y);
+	// column bursts: the neck forms when the crown has become a dust trail, or when the jets are
+	// gone and the column runs up into its cloud (Sedan); not under Baker's cauliflower cap, which
+	// overhangs the top of its water column
+	float colk = 1.0;
+	if (column_mode()) {
+		colk = max(1.0 - P.stem_wake.w, (1.0 - P.stem_wake.z) * stem_through());
+	} else {
+		// a faint dust column under a huge cap (Tsar, Test 219: density ~0.2) has no visible inflow
+		// neck, only its march cost (~1.5 ms on Tsar, r1 review)
+		colk = smoothstep(0.03, 0.32, P.stem.w);
+	}
+	return k * ck * colk;
+}
+
+// radius the neck widens to: half the cap radius, at most 1.7 stem radii (a cap 13x wider than its
+// stem does not pull a 6x funnel, r1 review; and a wider neck kept a 2-3x wider shell of the march
+// in full-density sampling: +1.6 ms on Tsar); a column burst's cloud is the top of its dust column
+// (c1: Sedan's round knob overhanging a straight shaft read as a 'boot' / hook)
+float stem_neck_r() {
+	if (column_mode()) {
+		return P.head.w * mix(0.8, 1.05, stem_through());
+	}
+	return min(P.head.w * 0.535, P.stem.z * 2.15);
+}
+
+// one-entry caches: sdf_stem (empty-space skipping) and stem_density evaluate the same point
+// right after each other in vol_march (the meander / bolus noise fetches are paid once)
+float g_rc_y = -1e30;
+float g_rc_r = 0.0;
+vec3 g_mc_in = vec3(-1e30);
+vec3 g_mc_out = vec3(0.0);
+
+float stem_radius_at(float y) {
+	if (y == g_rc_y) {
+		return g_rc_r;
+	}
+	g_rc_y = y;
+	float h01 = clamp((y - P.stem.x) / max(P.stem.y - P.stem.x, 1.0), 0.0, 1.0);
+	float r = P.stem.z * (1.0 + (P.stem_shape.x - 1.0) * exp(-h01 * 10.0));
+	r *= 1.0 - P.stem_shape.y * sin(h01 * PI) * 0.5;
+	// cone of a column crown; while discrete jets carry the crown the dense body stays narrower
+	r *= 1.0 + P.stem_misc.x * h01 * (column_mode() ? mix(1.0, 0.35, clamp(P.stem_wake.z, 0.0, 1.0)) : 1.0);
+	r *= 1.0 + P.stem_misc.y * pow(smoothstep(0.65, 1.0, h01), 2.0);
+	if (P.roil.z > 0.0) {
+		// Rising boluses have their own clock. Moving them along a line in
+		// noise space avoids a mechanical sequence of equally spaced knots.
+		float u = y / (10.0 * max(P.stem.z, 1.0)) - P.plume.x * 0.36;
+		float b = (stem_line_noise(u, 0.0) - 0.5) * 1.20;
+		float shoulder = (h01 - P.plume.w) * 10.0;
+		r *= 1.0 + P.roil.z * b * smoothstep(0.03, 0.2, h01) + P.roil.w * exp(-shoulder * shoulder);
+	}
+	// inflow neck under the cap: widens to ~half the cap radius (a mushroom's stem), or to most of
+	// it for a column burst, whose cloud is the top of its dust column (c1: Sedan's round knob
+	// overhanging a straight shaft read as a 'boot' / hook)
+	float nk = stem_neck_k(y);
+	if (nk > 0.0) {
+		r = mix(r, max(r, stem_neck_r()), nk);
+	}
+	g_rc_r = r;
+	return r;
+}
+
+vec3 stem_meander(vec3 p) {
+	if (p == g_mc_in) {
+		return g_mc_out;
+	}
+	g_mc_in = p;
+	if (P.stem_misc.w > 0.0) {
+		// slow lateral meander in two directions (fBm lines): a wavy, irregular stem (not a
+		// periodic kink / corkscrew)
+		vec2 perp = normalize(vec2(-P.wind.z, P.wind.x) + vec2(1e-4, 0.0));
+		vec2 along = vec2(perp.y, -perp.x);
+		// bends ~8 radii long (u = 1 per 32 radii)
+		float u = p.y / (23.0 * max(P.stem.z, 1.0)) - P.plume.x * 0.142;
+		float m1 = (stem_line_noise(u, 7.1) - 0.5) * 1.15;
+		float m2 = (stem_line_noise(u * 0.77, 11.3) - 0.5);
+		float anchor = smoothstep(0.0, max(2.0 * P.stem.z, 0.15 * P.stem.y), p.y - P.stem.x);
+		float amp = P.stem.z * 2.4 * P.stem_misc.w * (1.0 - stem_neck_k(p.y)) * anchor;
+		p.xz += (perp * m1 + along * m2 * 0.6) * amp;
+	}
+	g_mc_out = p;
+	return p;
+}
+
+float stem_top_y() {
+	return P.stem_misc.x > 0.0 ? P.stem.x + (P.stem.y - P.stem.x) * 1.4 : P.stem.y;
+}
+
+// Ejecta jets of a cratering crown: discrete, widening, knotted jets fanning out of the crater at
+// seeded azimuths and tilts (c1: the crown was a two-lobed 'tulip' of parallel vertical streaks,
+// with a seam on the axis, because the jets were angular noise varying slowly with height). The
+// jets are Cartesian capsules: smooth at the axis, sky between them. h = crown height, r = column
+// radius, cone = flare, njf = jet amount (number / reach). Returns (min distance to a jet axis in
+// jet radii, position along that jet 0..1).
+vec2 crown_jet_dist(vec3 p, float h, float r, float cone, float njf) {
+	float phimax = min(atan((1.0 + cone) * r / max(h, 1.0)) * 1.25, 1.05);
+	int nj = int(mix(5.0, 11.0, clamp(njf, 0.0, 1.0)) + 0.5);
+	float reach = mix(0.8, 1.05, clamp(njf, 0.0, 1.0));
+	vec2 best = vec2(1e9, 0.0);
+	for (int i = 0; i < 11; i++) {
+		if (i >= nj) {
+			break;
+		}
+		vec4 hh = hash4(float(i) * 1.618 + seed() * 7.13);
+		float az = (float(i) + 0.7 * (hh.x - 0.5)) / float(nj) * 6.2831853 + seed() * 1.7;
+		float phi = phimax * mix(0.08, 1.0, sqrt(hh.y));
+		float cp = cos(phi);
+		vec3 d = vec3(sin(phi) * cos(az), cp, sin(phi) * sin(az));
+		float L = h * reach * mix(0.7, 1.3, hh.z) / cp;
+		vec3 q = p - vec3(cos(az), 0.0, sin(az)) * (r * 0.35 * hh.w);
+		float s = clamp(dot(q, d), 0.0, L);
+		float u = s / L;
+		float rj = r * mix(0.28, 0.48, hh.w) * (0.5 + 0.9 * u);
+		float dn = length(q - d * s) / rj;
+		if (dn < best.x) {
+			best = vec2(dn, u);
+		}
+	}
+	return best;
+}
+
+// radial distance to the stem / column body (pm: meandered point, r: radius at pm.y)
+float stem_body_sdf(vec3 pm, float r) {
+	float d = length(pm.xz) - r;
+	if (P.stem_shape.z > 0.0) {
+		float wall = r * P.stem_shape.z;
+		d = abs(d + wall) - wall;
+	}
+	return d;
+}
+
+// bound of the crown jets: a cone of half-angle phimax standing on a ring of 2.2 column radii
+float crown_bound_sdf(vec3 pm) {
+	float phimax = min(atan((1.0 + P.stem_misc.x) * P.stem.z / max(P.stem.y - P.stem.x, 1.0)) * 1.25, 1.05);
+	return (length(pm.xz) - P.stem.z * 2.2 - max(pm.y, 0.0) * tan(phimax)) * cos(phimax);
+}
+
+// Cheap lower bound of the stem's distance (no noise fetches): a cylinder that contains every
+// radius, bolus, neck and meander offset. Returns -1e9 for a crown column (cone-shaped bound).
+float stem_bound_dist(vec3 p, out float rb) {
+	rb = 0.0;
+	if (P.stem_misc.x > 0.0 && column_mode()) {
+		return -1e9;
+	}
+	float w = max(P.stem_misc.w, 0.0);
+	rb = P.stem.z * max(P.stem_shape.x, 1.0) * (1.0 + max(-P.stem_shape.y, 0.0) * 0.5) * (1.0 + max(P.stem_misc.x, 0.0)) * (1.0 + max(P.stem_misc.y, 0.0)) * (1.0 + 0.85 * w);
+	// meander margin (the meander fades out through the neck)
+	float nk = stem_neck_k(p.y);
+	rb += P.stem.z * (2.4 * w * 1.05 * (1.0 - nk) + P.roil.w + 0.55 * P.roil.z);
+	// the neck at this height (a look-ahead over half a cap thickness, so that a ray skipping up
+	// toward the neck could not step into it, kept a wide shell of the march in full-density
+	// sampling: ~1 ms on Tsar; the marcher's margin covers the neck's rise, r1 review)
+	if (nk > 0.0) {
+		rb = max(rb, mix(rb, stem_neck_r() * 1.1, nk));
+	}
+	float dv = max(P.stem.x - p.y, p.y - stem_top_y());
+	return max(length(p.xz) - rb, dv);
+}
+
+float sdf_stem(vec3 p) {
+	if (P.stem.z <= 0.0) {
+		return 1e9;
+	}
+	float rb;
+	float db = stem_bound_dist(p, rb);
+	// the bound cylinder (meander, boluses, neck) is up to ~2.5x the body radius: returned within
+	// the marcher's dense-sampling margin (0.4 x its scale hint) it kept a shell twice as wide as
+	// the stem in full-density sampling (r1 review: +23-29 % on Tsar); there the body's own
+	// distance is computed, as in v2.0
+	float mg = 0.45 * max(max(min(P.head.w, P.head_shape.x * 2.0), P.fb.w), max(P.stem.z * 2.0, P.skirt.y * 2.0));
+	if (db > rb * 0.25 + mg) {
+		return db;
+	}
+	p = stem_meander(p);
+	float d = stem_body_sdf(p, stem_radius_at(p.y));
+	if (P.stem_misc.x > 0.0 && column_mode()) {
+		d = min(d, crown_bound_sdf(p));
+	}
+	float dv = max(P.stem.x - p.y, p.y - stem_top_y());
+	return max(d, dv);
+}
+
+float skirt_profile(float x) {
+	// highest at the cloud foot, tapering softly to the toe
+	float prof = mix(1.0, 0.3, smoothstep(0.15, 1.0, x)) * (1.0 - smoothstep(0.72, 1.25, x));
+	if (P.misc.z > 0.0) {
+		// base surge: tallest at the rolling front
+		prof = mix(prof, mix(0.45, 1.0, smoothstep(0.5, 0.95, x)) * (1.0 - smoothstep(0.95, 1.25, x)), P.misc.z);
+	}
+	return prof;
+}
+
+float sdf_skirt(vec3 p) {
+	if (P.skirt.x <= 0.0) {
+		return 1e9;
+	}
+	float r = length(p.xz);
+	float h = P.skirt.y;
+	float R = P.skirt.x;
+	// envelope incl. the azimuthal swell (x1.45) and the billow lift (+0.96 h): the old bound
+	// clipped the billowed top flat and cut vertical ends into the skirt (review c1 S7)
+	float hh = h * skirt_profile(r / max(R, 1.0)) * 1.45 + h * 0.96;
+	float d = max(p.y - hh, -p.y - h * 0.15);
+	d = max(d, r - R * 1.23);
+	d = max(d, (R * P.skirt.w - r) * 0.5);
+	return d;
+}
+
+float sdf_rings(vec3 p) {
+	float d = 1e9;
+	float r = length(p.xz);
+	for (int i = 0; i < 4; i++) {
+		if (P.rings[i].w > 0.0) {
+			float th = max(P.rings[i].z, P.rings[i].y * 0.012);
+			float dr = max(r - P.rings[i].y * 1.08, abs(p.y - P.rings[i].x) - th * 3.8);
+			d = min(d, dr);
+		}
+	}
+	return d;
+}
+
+float sdf_shell(vec3 p, vec4 s) {
+	if (s.w <= 0.0) {
+		return 1e9;
+	}
+	vec3 q = p - vec3(0.0, s.x, 0.0);
+	float e = sd_ellipsoid(q, vec3(s.y, s.z, s.y));
+	// solid low-density lens (pileus / ice cap), open underneath like a bell
+	return max(e, -q.y - s.z * 0.35);
+}
+
+// spherical-cap soil dome rising out of the ground
+float sdf_dome(vec3 p) {
+	if (P.dome_u.y <= 0.05) {
+		return 1e9;
+	}
+	float R = P.dome_u.x;
+	float h = P.dome_u.y;
+	float rr = length(p.xz) / max(R, 1.0);
+	float d = (p.y - h * exp(-2.2 * rr * rr)) * 0.6;
+	return max(d, -p.y);
+}
+
+// highest point of the dust wall relative to its nominal height (envelope of dust_density)
+float dust_top_max() {
+	// tallest lump + jet (1.9 + 0.3 + 0.7 w) h, x1.23 tail rise, x1.35 billowed top
+	return P.dust.y * (2.2 + 0.7 * P.dust.w) * 1.66 + 1.0;
+}
+
+// dust wall: a ragged band of dust raised by the wind behind the ground shock front
+float sdf_dust(vec3 p) {
+	if (P.dust.z <= 0.0 || P.dust.x <= 1.0) {
+		return 1e9;
+	}
+	float r = length(p.xz);
+	float R = P.dust.x;
+	float h = P.dust.y;
+	if (P.dust_misc.w < 0.0) {
+		// spall / heave over a buried charge: a low dome with puffs (dust_density)
+		return max(r - R * 1.3, max(p.y - h * 2.1, -p.y - h * 0.3));
+	}
+	float lead = P.dust_misc.z;
+	float tail = max(P.dust_misc.w, h * 4.0);
+	float back = max(tail * 1.6 + h, h * 6.0 + lead * 0.8);
+	float dr = max(r - (R + lead * 1.15 + max(h, P.dust_misc.y * 0.4)), (R - back) - r);
+	// precursor: tallest layer + jet 1.6 x its height, x1.4 billowed top
+	float top = max(dust_top_max(), P.dust_misc.y * 2.25);
+	return max(dr, max(p.y - top, -p.y - h * 0.3));
+}
+
+// Wilson condensation shell: a dome (a sphere around the burst, cut by the ground) only mildly
+// flattened; the art key 'flatten' mostly becomes humid-layer banding (wilson_density)
+vec3 wilson_scale() {
+	return vec3(P.wilson.x, P.wilson.x * mix(1.0, P.wilson.y, 0.35), P.wilson.x);
+}
+
+float sdf_wilson(vec3 p) {
+	if (P.wilson.w <= 0.0 || P.wilson.x <= 1.0) {
+		return 1e9;
+	}
+	vec3 q = p - vec3(0.0, P.wilson_misc.w, 0.0);
+	vec3 sc0 = wilson_scale();
+	float e = sd_ellipsoid(q, sc0 * vec3(1.16, 1.13, 1.16));
+	float ri = 1.0 - P.wilson.z;
+	float ei = sd_ellipsoid(q, sc0 * max(ri - 0.07, 0.05));
+	float d = max(e, -ei);
+	// cut at the ground
+	return max(d, -p.y);
+}
+
+// ------------------------------------------------------------------ vortex-ring flow
+// Vortex ring around the circle of radius a at height yc in the head frame (R2 section 3.2).
+// Material at normalised core distance s has turned by f(s) * Phi(t), with the Lamb-Oseen
+// profile f(s) = (1 - exp(-s^2)) / s^2 and Phi the ACCUMULATED core angle (CPU table, monotonic,
+// vortex.z). Two phases of length Phi_P (vortex.w), offset by half a phase with triangle weights,
+// each restarting on a fresh noise offset, so the noise never stretches into arcs (Neyret flow
+// noise). Deterministic in age. Returns the two advected head-frame positions in qa, qb and the
+// blend weight of qa in wa.
+float lo_f(float s2) {
+	return s2 < 1e-4 ? 1.0 - 0.5 * s2 : (1.0 - exp(-s2)) / s2;
+}
+
+void vortex_advect(vec3 q, float R, float H, out vec3 qa, out vec3 qb, out float wa, out vec2 rc) {
+	float rxz = length(q.xz);
+	vec2 dir = rxz > 1e-3 ? q.xz / rxz : vec2(1.0, 0.0);
+	float a = R * P.vortex.x;
+	rc = vec2(rxz - a, q.y + H * 0.25);
+	float core = max(H * P.vortex.y, 1.0);
+	float f = lo_f(dot(rc, rc) / (core * core));
+	f *= P.head_shape.y * smoothstep(0.15 * R, 0.5 * R, rxz);
+	float phi_p = max(P.vortex.w, 0.3);
+	float ph = max(P.vortex.z, 0.0) / phi_p;
+	float pa = fract(ph);
+	float pb = fract(ph + 0.5);
+	wa = 1.0 - abs(2.0 * pa - 1.0);
+	float ang_a = f * pa * phi_p;
+	float ang_b = f * pb * phi_p;
+	vec2 ra = vec2(cos(ang_a) * rc.x - sin(ang_a) * rc.y, sin(ang_a) * rc.x + cos(ang_a) * rc.y);
+	vec2 rb = vec2(cos(ang_b) * rc.x - sin(ang_b) * rc.y, sin(ang_b) * rc.x + cos(ang_b) * rc.y);
+	// each phase restarts on a fresh noise region (no pulsing repeat)
+	float ka = floor(ph);
+	float kb = floor(ph + 0.5);
+	qa = vec3(dir.x * (ra.x + a), ra.y - H * 0.25, dir.y * (ra.x + a)) + vec3(ka * 37.1, ka * 11.7, ka * 23.3) * (R * 0.11);
+	qb = vec3(dir.x * (rb.x + a), rb.y - H * 0.25, dir.y * (rb.x + a)) + vec3(kb * 37.1 + 19.0, kb * 11.7 + 5.0, kb * 23.3 + 13.0) * (R * 0.11);
+}
+
+// cauliflower displacement of one advected phase, coarse part (warp and the two big octaves; the
+// fine octaves at their mean): returns disp in units of amp, cauli in c, the noise point in np
+float head_disp_c(vec3 qn, float cell, float fpn, out float cauli, out vec3 np) {
+	np = qn / cell + vec3(seed() * 1.3, seed() * 0.37, seed() * 0.71) + vec3(0.3, -1.0, 0.2) * (age() * P.misc.w);
+	float warp = nlf(np * 0.073) - 0.5;
+	vec3 folded = np + vec3(0.7, -0.65, 0.4) * warp;
+	float b1 = nbl_f(folded * 0.119, fpn * 0.119);
+	float b2 = nbl_oc(rot_oct() * folded * 0.342 + 5.3, fpn * 0.342);
+	float sharp = P.head_detail.y;
+	float p1 = pow(b1, sharp);
+	float p2 = pow(b2, sharp);
+	cauli = p1 * 0.50 + p2 * 0.30 + 0.5 * 0.20;
+	// the two finest octaves shape the surface too (filtered to their mean below the pixel
+	// footprint): crisp billows when resolved instead of an airbrushed edge (c1 review)
+	float shape_n = p1 * 0.58 + p2 * 0.28 + 0.5 * 0.14;
+	return (shape_n - 0.42) * 1.55 + warp * 0.4;
+}
+
+// the two fine octaves of a phase: (disp change in units of amp, cauli change); |disp| <= 0.095
+vec2 head_disp_f(vec3 np, float fpn) {
+	float b3 = nbl_oc(np * 0.93 + 11.0, fpn * 0.93) - 0.5;
+	float b4 = nbl_oc(np * 2.28 + 17.0, fpn * 2.28) - 0.5;
+	return vec2((b3 * 0.127 + b4 * 0.046) * 1.42, b3 * 0.23 + b4 * 0.11);
+}
+
+// Glowing hot core of the head (0..1): the whole interior of the former ball while the vortex
+// has not rolled up, then the core of the toroidal vortex (rc = 0, radius head_heat.z * H) as the
+// torus forms. While the core glows, no head matter is colder than a dull red (floor).
+float head_glow_mask(vec3 q, vec2 rc, float cauli) {
+	float R = max(P.head.w, 1.0);
+	float H = max(P.head_shape.x, 1.0);
+	vec3 qb = q / vec3(R, H, R);
+	qb.y -= 0.05;
+	float lb = length(qb);
+	bool he = P.fb_misc.y > 0.0;
+	// nuclear: the whole former ball is still hot (luminous ball, c1 Trinity); an HE smoke head only
+	// glows around the burning core
+	float ball = he ? exp(-lb * lb * 2.4) : 1.0 - smoothstep(0.7, 1.35, lb);
+	// vortex core: hot gas rolled under, reaching the underside of the cap more than its top
+	vec2 rv = vec2(rc.x, rc.y * (rc.y < 0.0 ? 0.6 : 1.0)) / max(H * P.head_heat.z, 1.0);
+	float ring = 1.0 - smoothstep(0.5, 1.6, length(rv));
+	float tor = smoothstep(0.35, 0.95, P.head_shape.y);
+	float crev = smoothstep(0.8, 0.3, cauli);
+	if (he) {
+		float m_he = ball * (0.65 + 0.35 * crev) * mix(1.0, 0.55, tor);
+		return max(m_he, ring * (0.4 + 0.6 * crev) * tor);
+	}
+	// former ball: its cauliflower bumps are the hot gas pushed outward, the crevices entrain cooler
+	// air (Trinity ~10 s, Aeby: bright lumps with darker orange between them). As the torus rolls
+	// up the hottest gas gathers in the vortex core and the rest of the former ball dims to a fifth
+	// (fx-fire check 1: no 'rotten orange' head at 10 s), the core showing through the crevices and
+	// on the rolled-under underside (c1 Little Boy: 'fiery red core')
+	float m_ball = ball * (0.6 + 0.4 * (1.0 - crev)) * mix(1.0, 0.2, tor);
+	float m_ring = ring * (0.5 + 0.5 * crev) * tor;
+	// floor: while the core is still bright (> ~1700 K) the cool lumps over it are the cloud's own
+	// hot gas, a dark orange-brown rather than black (they still read as darker lumps on the
+	// glow); once it dims to a dull red the rest of the cap is cool smoke again (no pink cast)
+	return max(max(m_ball, m_ring), 0.3 * smoothstep(1500.0, 1900.0, P.head_heat.x));
+}
+
+// Head matter inside a still-glowing nuclear ball is the ball's own gas: the march gives it the
+// ball's emission (independent of the core glow key). 1 inside the ball, 0 from its mean surface
+// on (fx-fire check 1: no glowing tongues or tufts outside the limb, c1 Trinity 1.5 s).
+float head_ball_glow(vec3 ph) {
+	if (P.fb_misc.y > 0.0 || P.fb.w <= 0.0 || P.fb_look.w <= 0.0) {
+		return 0.0;
+	}
+	vec3 qf = (ph - P.fb.xyz) / P.fb.w;
+	qf.y /= P.fb_shape.x;
+	return 1.0 - smoothstep(0.9, 1.0, length(qf));
+}
+
+// ------------------------------------------------------------------ noisy fields
+// lod: 0 = full detail (march), 1 = coarse (light volume: one octave, no flow blend)
+float head_density(vec3 p, int lod, out float cauli, out vec2 rc_out) {
+	cauli = 0.5;
+	rc_out = vec2(0.0);
+	if (P.head.w <= 0.0) {
+		return 0.0;
+	}
+	vec3 q = p - P.head.xyz;
+	float R = P.head.w;
+	float H = P.head_shape.x;
+	float tk = P.head_shape.y;
+	float art = P.roil.x * tk;
+	float hull = max(length(q.xz) / R, abs(q.y) / H);
+	if (hull > 1.44) {
+		return 0.0;
+	}
+	float base = sdf_head_base(q);
+	float amp = P.head_detail.x * min(R, H * mix(1.65, 1.32, smoothstep(0.5, 1.0, tk)));
+	amp *= 1.0 + art * 0.12;
+	if (base > amp * 1.25) {
+		return 0.0;
+	}
+	float cell = (0.6 * H + 0.12 * R) * P.head_heat.w;
+	float fpn = g_fpm / max(cell, 1e-3);
+	vec3 qa;
+	vec3 qb;
+	float wa;
+	vec2 rc;
+	vortex_advect(q, R, H, qa, qb, wa, rc);
+	rc_out = rc;
+	// Deform the underside all the way to the lip. Limit only the outer
+	// envelope. This keeps small rolling folds resolved on an oblate cap.
+	float pole = smoothstep(0.62, 1.12, abs(q.y) / H);
+	float flat_k = 1.0 - tk * pole * 0.42;
+	float edge = min(max(H * 0.010, g_fpm * 0.88), H * 0.07);
+	float disp;
+	if (lod == 0) {
+		float ca;
+		float cb;
+		vec3 npa;
+		vec3 npb;
+		float da = head_disp_c(qa, cell, fpn, ca, npa);
+		float db = head_disp_c(qb, cell, fpn, cb, npb);
+		// blend in the displacement domain and restore the contrast lost by averaging
+		float nrm = inversesqrt(wa * wa + (1.0 - wa) * (1.0 - wa));
+		// the fine octaves move the surface by <= 0.123 nrm amp: fetch them only inside the edge
+		// band they can change (deep inside or well outside they cannot; r1 review: cost)
+		float dn0 = base - (da * wa + db * (1.0 - wa)) * nrm * amp * flat_k;
+		float fm = 0.124 * nrm * amp * flat_k;
+		if (!g_tap && dn0 < edge + fm && dn0 > -edge * 3.0 - fm) {
+			vec2 fa = head_disp_f(npa, fpn);
+			vec2 fb = head_disp_f(npb, fpn);
+			da += fa.x;
+			db += fb.x;
+			ca += fa.y;
+			cb += fb.y;
+		}
+		disp = (da * wa + db * (1.0 - wa)) * nrm;
+		cauli = 0.5 + ((ca * wa + cb * (1.0 - wa)) - 0.5) * nrm;
+	} else {
+		// The light field follows both sides of the wrap. Sampling only qa
+		// made the whole cloud darken abruptly at every phase boundary.
+		vec3 offset = vec3(seed() * 1.3, seed() * 0.37, seed() * 0.71) + vec3(0.3, -1.0, 0.2) * (age() * P.misc.w);
+		float a = nbl((qa / cell + offset) * 0.119);
+		float b = nbl((qb / cell + offset) * 0.119);
+		disp = (pow(mix(b, a, wa), P.head_detail.y) * 0.74 + 0.13 - 0.42) * 1.58;
+	}
+	// Compressed positive displacement lets an individual bubble grow
+	// from its parent without bright cotton flecks levitating above it.
+	float rim = max(disp, 0.0);
+	float dn = base - (min(disp, 0.0) + rim / (1.0 + rim * (0.25 + art * 1.3))) * amp * flat_k;
+	float dens = smoothstep(edge, -edge * 3.0, dn);
+	dens *= 1.0 - smoothstep(mix(1.16, 1.035, tk), mix(1.42, 1.17, tk), hull);
+	// gentle erosion of the thin outer fringe only (no speckles)
+	dens *= 1.0 - P.head_detail.z * 0.3 * (1.0 - dens) * smoothstep(0.35, 0.65, 1.0 - cauli);
+	if (P.head_heat.y > 0.0) {
+		// the glowing core is thinner, buoyant gas, but it stays inside the cloud (no see-through band)
+		float gm = head_glow_mask(q, rc, cauli);
+		dens *= 1.0 - 0.35 * gm * gm * clamp(P.head_heat.y / 300.0, 0.0, 1.0);
+	}
+	if (P.fb.w > 0.0 && P.fb_look.w > 0.3) {
+		// the young cloud grows out of the ball: do not bury the incandescent surface. While the
+		// nuclear ball is opaque and its vortex ring has not formed yet, the cloud IS the ball
+		// (head_state caps the head at the ball's size): no cool lumps over it or tufts around its
+		// limb (fx-fire check 1: B61-12 0.5 s 'rotten orange', Trinity 1.5 s tufts); the head matter
+		// appears as the ball fades or the torus rolls up (the hot cauliflower cap over a still
+		// opaque multi-megaton ball, Tsar 30 s)
+		vec3 qf = (p - P.fb.xyz) / P.fb.w;
+		qf.y /= P.fb_shape.x;
+		float lqf = length(qf);
+		float kop = clamp((P.fb_look.w - 0.3) / 0.5, 0.0, 1.0);
+		float keep = mix(1.0, smoothstep(0.8, 1.15, lqf), kop * 0.85);
+		if (P.fb_misc.y <= 0.0) {
+			keep = mix(keep, smoothstep(1.2, 1.75, lqf), kop * (1.0 - smoothstep(0.5, 0.9, P.head_shape.y)));
+		}
+		dens *= keep;
+	}
+	dens *= smoothstep(0.015, 0.08, dens);
+	return dens * P.head_shape.z;
+}
+
+float stem_density(vec3 p, int lod, out float n_out) {
+	n_out = 0.5;
+	if (P.stem.z <= 0.0) {
+		return 0.0;
+	}
+	float rbd;
+	if (stem_bound_dist(p, rbd) > rbd * 0.7) {
+		return 0.0;
+	}
+	vec3 pm = stem_meander(p);
+	float r = stem_radius_at(pm.y);
+	bool crown = P.stem_misc.x > 0.0 && column_mode();
+	float bd = stem_body_sdf(pm, r);
+	// the inflow neck: billows at its own scale below (r1 review: a featureless funnel meeting a
+	// crisp elliptical line under the cap)
+	float nk = stem_neck_k(pm.y);
+	float rn = max(stem_neck_r(), 1.0);
+	float dv = max(P.stem.x - pm.y, pm.y - stem_top_y());
+	float base = max(bd, dv);
+	float jb = crown ? max(crown_bound_sdf(pm), dv) : 1e9;
+	if (min(base, jb) > r) {
+		return 0.0;
+	}
+	float env = smoothstep(r * 1.0, r * 0.7, base);
+	vec3 pt = pm;
+	if (P.stem_misc.z != 0.0) {
+		// twist with a varying rate (a constant rate drew a regular helix: the 'corkscrew rope')
+		float ang = P.stem_misc.z * (pm.y / max(P.stem.z, 1.0) + 6.0 * (stem_line_noise(pm.y / (20.0 * max(P.stem.z, 1.0)), 5.3) - 0.5));
+		float ca = cos(ang);
+		float sa = sin(ang);
+		pt.xz = vec2(ca * pm.x - sa * pm.z, sa * pm.x + ca * pm.z);
+	}
+	float scl = max(P.stem.z, 1.0) * 1.3;
+	// the column is fed from the ground: the texture rises with the updraft. The lookups are
+	// rotated off the texture axes (a vertical line through the tiling volume repeats every tile:
+	// the v2.0 stem showed the same lumps every ~2 radii) and the octaves use different rotations.
+	vec3 q = vec3(pt.x, (pt.y - age() * P.stem_shape.w) / max(P.stem_col.w, 1.0), pt.z) / scl;
+	mat3 ro = rot_oct();
+	vec3 np = ro * q + vec3(seed() * 0.21);
+	vec3 np2 = transpose(ro) * q + vec3(3.0, 1.3, seed() * 0.37);
+	float fpn = g_fpm / scl;
+	float n;
+	float lf = nlf(np * 0.25 + 4.0);
+	if (lod == 0) {
+		n = nbl_f(np * 0.6, fpn * 0.6) * 0.65 + nbl_o(np2 * 1.7, fpn * 1.7) * 0.35;
+	} else {
+		n = nbl(np * 0.6) * 0.65 + 0.5 * 0.35;
+	}
+	if (nk > 0.0) {
+		// billows at the neck's scale inside the neck (the stem's own noise scales with the thin
+		// stem: tiny relative to the funnel)
+		vec3 nq = ro * (vec3(pm.x, pm.y - age() * P.stem_shape.w, pm.z) / (rn * 1.4)) + vec3(1.7, seed() * 0.3, 4.1);
+		float nn = lod == 0 ? nbl_f(nq, g_fpm / (rn * 1.4)) : nbl(nq);
+		n = mix(n, nn, nk * 0.75);
+	}
+	// Erode the edge of the standing dust from inside the march bounds.
+	// Several overlapping rolls break the flat top in profile. The noise
+	// moves with the material in q, including when scrubbing backwards.
+	float column = column_mode() ? max(stem_through(), 1.0-stem_connect()) : 0.0;
+	if (column > 0.0) {
+		float height = (pm.y - P.stem.x) / max(P.stem.y - P.stem.x, 1.0);
+		float billow = smoothstep(0.30, 0.66, 0.68*lf + 0.32*n);
+		float tear = smoothstep(0.48, 1.02, height) * (1.0-billow);
+		base += column * r * (0.36*(1.0-billow) + 0.28*tear);
+		base = max(base, pm.y - P.stem.y + column*r*(0.07 + 0.81*tear));
+	}
+	float amp = r * P.plume.z;
+	float cd = P.misc.y;
+	// edge transition: a fraction of the radius, never thinner than the pixel footprint (v2.0 used
+	// 0.1 r / 0.35 r: Gaussian-soft rims ~100 px wide on Sedan's column)
+	// the inflow neck of a mushroom (not a column burst's dust tower) is a converging, thinning
+	// flow of dusty air, not a solid cone: softer rims and a thinner body toward the cap, which
+	// shows through it (r1 review: a crisp dark funnel under a bright underside, 'martini glass')
+	float nsoft = column_mode() ? 0.0 : nk;
+	float e_out = max(r * mix(0.018, 0.012, cd) * (1.0 + nsoft), g_fpm * 0.89);
+	float e_in = max(r * mix(0.070, 0.05, cd) * (1.0 + nsoft), g_fpm * 2.15);
+	if (lod == 0 && !g_tap && nsoft < 0.90) {
+		// fine, footprint-filtered octaves: crisp billows at the edge when resolved (c1: airbrushed
+		// stems); col_detail columns get more of it. They move the surface by <= 0.23 amp, so they
+		// are fetched only inside the edge band they can change (r1 review: cost); not in the soft
+		// upper neck (its own billows replace them)
+		float dn0 = base - ((n - 0.45) * 0.9 + (lf - 0.5) * 0.7) * amp;
+		float fm = 0.23 * amp;
+		if (dn0 < e_out + fm && dn0 > -e_in - fm) {
+			float kf = 1.0 - 0.75 * nk;
+			n = mix(n, n * 0.8 + nbl_oc(np * 4.3 + 7.0, fpn * 4.3) * 0.2, max(cd, 0.6) * kf);
+			n += (nbl_oc(np2 * 9.7 + 2.1, fpn * 9.7) - 0.5) * 0.1 * kf;
+		}
+	}
+	n_out = n;
+	float dn = base - ((n - 0.45) * 0.9 + (lf - 0.5) * 0.7) * amp;
+	float dens = smoothstep(e_out, -e_in, dn) * env * (1.0 - 0.25 * nsoft);
+	// top of the body: a noisy fade over ~3 radii for stems and trails; a crown column's dense core
+	// ends lower, under its jets (the crown is a fan of jets, not a closed vase)
+	float ck = crown ? clamp(P.stem_wake.w, 0.0, 1.0) : 0.0;
+	float jp = crown ? P.stem_wake.z : 0.0;
+	float cone_s = P.stem_misc.x / max(P.stem_wake.w, 0.05);
+	float span = max(P.stem.y - P.stem.x, 1.0);
+	// (the core stays dense up to the fan: ending at 0.55 of the span with a fade of ~1-2 widened
+	// radii, it thinned out from ~30 % of the height, and a wide cone (Grand Slam col_cone 2.2)
+	// opened two sky 'eyes' inside the body under the jets, r1 review)
+	float fan_k = smoothstep(0.6, 2.0, cone_s) * jp;
+	float core_top = P.stem.x + span * mix(1.0, 0.68, fan_k);
+	float top = mix(P.stem.y, core_top, ck);
+	float tw_t = r * 3.0 * (0.5 + 0.8 * lf);
+	if (column_mode() && P.head.w > 0.0) {
+		// a trail that ends at its cloud's centre stays dense up into the cloud's underside (a
+		// 3-radius fade left a dark gap under the cap: a floating ball again, c1)
+		tw_t = min(tw_t, max(P.head_shape.x * 0.7, r * 0.8) * (0.7 + 0.6 * lf));
+	} else if (nk > 0.0) {
+		// Let the plume fan out beneath the roll and fade inside it. Starting
+		// this fade three radii below the rim erased nearly the entire neck.
+		tw_t = mix(tw_t, P.head_shape.x * (0.76 + 0.41 * lf), nk);
+	}
+	float tw_c = r * (0.8 + 0.8 * lf);
+	float tw = mix(tw_t, mix(tw_c, min(tw_c, span * (0.1 + 0.06 * lf)), fan_k), ck);
+	float rim_y = smoothstep(0.48, 1.09, length(pm.xz)/max(r,0.1));
+	float crest = column * (1.89*(0.78*lf+0.22*n-0.5) - 0.29*rim_y) * r;
+	dens *= smoothstep(top + r * 0.5 + crest, top - tw + crest, pm.y);
+	if (nk > 0.0 && !column_mode()) {
+		dens *= 1.0 - nk * smoothstep(P.head.y - 0.7 * P.head_shape.x, P.head.y, pm.y);
+	}
+	if (crown && jp > 0.01) {
+		// discrete ejecta / spray jets with knotted clods and ragged, breaking-up tips
+		float R0 = max(P.stem.z, 0.1);
+		vec2 jd = crown_jet_dist(pm, span, R0, P.stem_misc.x, P.stem_wake.y);
+		if (jd.x < 2.5) {
+			float ks = R0 * 1.1;
+			vec3 kq = ro * (pm / ks) + vec3(seed() * 0.53, 0.0, 1.7);
+			float fpk = g_fpm / ks;
+			float kn = lod == 0 ? nbl_f(kq, fpk) * 0.6 + nbl_o(transpose(ro) * (pm / ks) * 2.7 + 1.3, fpk * 2.7) * 0.4 : nbl(kq);
+			float dj = jd.x + (0.5 - kn) * 1.2;
+			dj += smoothstep(0.65, 1.0, jd.y) * (0.25 + 1.3 * (1.0 - kn));
+			// the outer part of a jet breaks up into separate clods with sky between them
+			dj += smoothstep(0.3, 0.8, jd.y) * max(0.48 - kn, 0.0) * 1.8;
+			float ej = clamp(g_fpm / (R0 * 0.35), 0.05, 0.6);
+			float jden = smoothstep(1.0 + ej, 1.0 - 2.0 * ej - 0.2, dj) * jp * mix(0.8, 1.25, kn);
+			if (jden > dens) {
+				n_out = kn;
+			}
+			dens = max(dens, jden);
+		}
+	}
+	if (P.stem_wake.x < 1.0e8) {
+		// ground dust climbing up (ragged front) + the thinner wake chimney under the rising cap
+		float dust = P.stem_wake.w * smoothstep(P.stem_wake.x + r * 0.6, P.stem_wake.x - r * 1.4 * (0.5 + lf), pm.y);
+		float wk = P.stem_wake.z * smoothstep(P.stem_wake.y - r * 0.5, P.stem_wake.y + r * 3.0 * (0.6 + 0.8 * lf), pm.y) * (0.55 + 0.9 * n);
+		// A light wake gathers into uneven ribbons before the leading
+		// edge of the dust fills it. A deliberately detached scene has no wake.
+		float trace = 1.0 - smoothstep(0.045, 0.23, P.stem_wake.z);
+		float rope = smoothstep(0.31, 0.72, 0.57 * n + 0.43 * lf);
+		wk *= mix(1.0, 0.62 + rope * 2.1, trace);
+		dens *= max(dust, wk);
+	}
+	return dens * P.stem.w;
+}
+
+float skirt_density(vec3 p, int lod, out float n_out) {
+	n_out = 0.5;
+	if (P.skirt.x <= 0.0) {
+		return 0.0;
+	}
+	float h = P.skirt.y;
+	float R = P.skirt.x;
+	float r = length(p.xz);
+	float x = r / max(R, 1.0);
+	if (r > R * 1.23 || p.y > h * 2.42 || p.y < -h * 0.2) {
+		return 0.0;
+	}
+	// afterwind: near the foot the dust drifts inward toward the stem (texture lookup moves outward)
+	float inflow = P.skirt_col.w * clamp(age() / max(R / 30.0, 1.0), 0.0, 3.0) * exp(-x * 1.5) * 0.25;
+	vec2 pxz = p.xz * (1.0 + inflow);
+	// azimuthal and height variation: the skirt is a lumpy ring, never a level-topped band
+	vec2 cs = r > 1e-3 ? p.xz / r : vec2(1.0, 0.0);
+	float az = nlf(vec3(cs * 1.7 + seed() * 0.3, x * 0.6 + seed()));
+	// (0.55 .. 1.45: the top rises and falls several-fold around the ring, never a level band)
+	float hh = h * skirt_profile(x) * (0.55 + 0.9 * az);
+	float base = max(p.y - hh, -p.y - h * 0.15);
+	base = max(base, (R * P.skirt.w - r) * 0.5);
+	if (base > h * 0.96) {
+		return 0.0;
+	}
+	// Fine dust travels with the ground wind. The coarse foot remains attached to the stem.
+	float settled = 0.0;
+	if (P.misc.z < 0.5) {
+		float spread = clamp(0.13 * sqrt(R), 0.3, 10.0);
+		settled = 1.0 - exp(-max(age() - spread * 0.75, 0.0) / (2.1 * spread + 0.65));
+		pxz -= P.wind.xz * age() * (0.25 + 0.75 * settled) * smoothstep(0.1, 0.9, x);
+	}
+	vec3 np = vec3(pxz.x, p.y, pxz.y) / (h * 2.4) + vec3(seed() * 0.5, -age() * 0.0015, seed());
+	float fpn = g_fpm / (h * 2.4);
+	float n = lod == 0 ? nbl_f(np * 0.5, fpn * 0.5) * 0.6 + nbl_oc(np * 1.5 + 2.0, fpn * 1.5) * 0.4 : nbl(np * 0.5) * 0.6 + 0.2;
+	float lf = nlf(np * 0.12);
+	n_out = n;
+	// billowed surface: big low-frequency heaps and billows (max lift 0.9 h, inside the envelope
+	// above: no clipped flat top; the smaller lift of review c1 left a low, level band)
+	float dn = base - ((n - 0.45) * 0.9 + (lf - 0.5) * 1.4) * h * 0.75;
+	// soft, translucent top (no ruler edge) and a ragged toe instead of a vertical end (the noise
+	// only pulls the toe in, so it ends inside 1.22 R)
+	float dens = smoothstep(h * 0.06, -h * 0.3, dn) * smoothstep(-h * 0.05, h * 0.15, p.y + h * 0.1);
+	// (the base surge is tallest at its rolling front near 0.95 R: its toe starts further out)
+	dens *= 1.0 - smoothstep(mix(0.8, 1.02, P.misc.z), 1.22, x + (0.25 * lf + 0.1 * n) * (1.0 - 0.7 * P.misc.z));
+	// The long-lived portion is a thin, uneven suspended haze. A solid slab with the
+	// initial extinction for its entire life turned street views into a brown void.
+	if (P.misc.z < 0.5) {
+		float roll = smoothstep(0.21, 0.76, n * 0.64 + lf * 0.36);
+		float deposit = mix(0.14, 0.024, smoothstep(0.18, 0.86, x));
+		float patchiness = mix(0.48, 1.36, roll);
+		dens *= mix(0.61, deposit, settled) * patchiness;
+	} else {
+		// White spray thins to individual streaks where it meets the
+		// water. Keep the leading lobes and let the water show through.
+		float spray = smoothstep(0.81,0.94,min(P.skirt_col.r,P.skirt_col.b));
+		float gaps = smoothstep(0.24,0.74,0.52*n + 0.29*az + 0.19*lf);
+		float ragged = smoothstep(0.67,1.15,x+0.25*(0.5-gaps));
+		dens *= mix(1.0,0.45+0.73*gaps,0.47+0.53*spray);
+		dens *= 1.0 - ragged*(0.34 + 0.64*spray)*(1.0-gaps*0.47);
+	}
+	return dens * P.skirt.z;
+}
+
+// ------------------------------------------------------------------ fireball / flame (v2.2)
+// Everything the march needs from one fireball sample besides its density.
+struct FbSample {
+	float lq;     // squashed normalised radius (1 = mean surface)
+	float cells;  // temperature cells 0..1 (hot bulges and cells high, cool lanes low)
+	float mott;   // nuclear: relative emission change (low-frequency blotches, bright spots); 0 later
+	float soot;   // 0..1 cold soot (HE lanes, the skin of a cooling nuclear ball)
+	float base;   // 0..1 churned dust and spray at the base of a flame standing on the ground (HE)
+	float aer;    // 0..1 unburnt fuel aerosol (thermobaric, outside the ignition front)
+};
+
+// soft limit of the flame lump displacement: identity up to 0.9, then saturating at FL_XMAX
+float flame_xlim(float x) {
+	float ax = abs(x);
+	return ax <= 0.9 ? x : sign(x) * (0.9 + (FL_XMAX - 0.9) * tanh((ax - 0.9) / (FL_XMAX - 0.9)));
+}
+
+// Toroidal roll of a burning ground flame (c1 FOAB review: 'boils and rolls outward and upward at
+// the edge'): the gas runs outward along the ground, up at the rim and inward over the top, about a
+// ring axis at (rho 0.55, y -0.1) in unit flame coordinates. Returns where the material now at q
+// was ang radians of roll earlier. The rotation fades out toward the vertical axis (no seam there)
+// and far outside the flame.
+vec3 flame_roll(vec3 q, float ang) {
+	float rho = length(q.xz);
+	vec2 c = vec2(0.55, -0.1);
+	vec2 d = vec2(rho, q.y) - c;
+	float a = -ang * smoothstep(0.0, 0.45, rho) * (1.0 - smoothstep(1.2, 1.8, length(d)));
+	float ca = cos(a);
+	float sa = sin(a);
+	vec2 r = c + vec2(ca * d.x - sa * d.y, sa * d.x + ca * d.y);
+	vec2 dxz = rho > 1e-4 ? q.xz / rho : vec2(1.0, 0.0);
+	return vec3(dxz.x * r.x, r.y, dxz.y * r.x);
+}
+
+// Flow of an HE flame over one noise phase s (0..1): the material seen now at q started at the
+// returned point (toroidal roll, expansion out of the hot core, buoyant rise that is faster in the
+// upper half). k restarts the phase on a fresh noise region (flow noise, Neyret 2003): features
+// stream outward, upward and over the rim and are replaced before they stretch, so the outline
+// boils instead of only scaling. Roll per phase 0.6 rad (~0.3 R per turnover: FOAB ~0.35 R/s).
+vec3 flame_flow(vec3 q, float s, float k) {
+	vec3 m = flame_roll(q, 0.6 * s);
+	m *= 1.0 - 0.30 * s;
+	m.y -= s * (0.14 + 0.16 * smoothstep(-0.3, 0.8, q.y));
+	return m + vec3(37.1, 11.7, 23.3) * (k * 0.173);
+}
+
+// Advect the large folds and rounded pockets through the same 3-D material.
+// The broad envelope is never sampled at q / length(q). That mapping used
+// to stretch all detail into needles pointing away from the ignition point.
+vec2 flame_fold(vec3 q, float s, float k, float scale, float fp) {
+	vec3 at = flame_flow(q, s, k) * scale + vec3(seed(), seed()*0.7, 0.0);
+	float broad = textureLod(noise_a, at, max(nlod(fp), 2.45)).r;
+	vec3 b = rot_oct()*at*1.52 + vec3(3.1, 7.7, 5.3);
+	float curl = nbl_o(b + (broad - 0.52)*vec3(0.138, -0.157, 0.072), fp*1.52);
+	return vec2(broad - 0.52, curl - 0.5);
+}
+
+// Sample the density and colour controls in a single pass. Two phases
+// overlap while each rolls up the side of the fire. The thin entrained
+// dust, smoke skin and outer haze share the displaced boundary.
+//  * nuclear ball: while the mottling phase lasts (fb_shape.y) the ball is bounded by the shock
+//    front, so its limb is crisp and nearly spherical; its structure is in the emission (a few
+//    low-frequency blotches, one to three bright spots). The displacement is sampled on the unit
+//    sphere, so the surface stays star-shaped (no detached flakes floating outside it). As it
+//    cools, the lanes between convective cells darken (smoke skin) while the cells keep glowing.
+float fireball_density(vec3 p, out FbSample o) {
+	o.lq = 2.0;
+	o.cells = 0.5;
+	o.mott = 0.0;
+	o.soot = 0.0;
+	o.base = 0.0;
+	o.aer = 0.0;
+	if (P.fb.w <= 0.0) {
+		return 0.0;
+	}
+	float R = P.fb.w;
+	float sq = P.fb_shape.x;
+	vec3 qu = (p - P.fb.xyz) / R;           // unsquashed (noise)
+	vec3 q = qu;
+	q.y /= sq;                              // squashed (shape)
+	float lq = length(q);
+	float amp = P.fb_look.z;
+	bool he = P.fb_misc.y > 0.0;
+	if (lq > 1.0 + amp * (he ? FL_XMAX * 1.4 : 1.25) + (he ? 0.28 : 0.06)) {
+		return 0.0;
+	}
+	o.lq = lq;
+	float sc = P.fb_shape.z * 0.18;
+	float fpn = g_fpm / max(R, 1e-3) * sc;
+	float skin = clamp(P.fb_shape.w, 0.0, 1.0);
+	if (he) {
+		// the dusty base of a flame standing on the ground (within ~0.3 R_v of the terrain)
+		float hb = R * sq * 0.3;
+		bool ground = P.fb.y - R * sq < hb * 0.5;
+		bool base_zone = ground && p.y < hb * 1.5;
+		float ph = P.fb_misc.w;
+		float pa = fract(ph);
+		float pb = fract(ph + 0.5);
+		float wa = smoothstep(0.0, 1.0, 1.0 - abs(2.0 * pa - 1.0));
+		float sz = 0.21 + 0.60 * clamp(sc,0.28,1.05);
+		float fp = g_fpm / max(R,1e-3) * sz;
+		vec3 material = mix(q, qu, 0.19);
+		// In the first instant the perimeter moves faster than the interior.
+		// Asymmetric lift changes the large folds without a travelling texture.
+		material.xz += q.y * vec2(0.041, -0.027);
+		vec2 a = flame_fold(material, pa, floor(ph), sz, fp);
+		vec2 b = flame_fold(material, pb, floor(ph + 0.5) + 0.5, sz, fp);
+		float nrm = inversesqrt(wa*wa + (1.0 - wa)*(1.0 - wa));
+		vec2 folded = mix(b, a, wa) * nrm;
+		float bulge = folded.x * 1.57 + folded.y * 0.97;
+		float limit = flame_xlim(bulge + 0.22);
+		float shell = (P.fb_misc.z > 0.0 && limit > 0.0) ? 1.4 : 1.0;
+		if (lq - 1.0 - limit*amp*shell - (base_zone ? 0.24 : 0.0) >= 0.05) {
+			return 0.0;
+		}
+		vec3 rise = vec3(0.0, ph*0.24, 0.0);
+		vec3 nr = rot_oct() * ((material - rise)*sz + vec3(seed()*0.37, seed()*0.53, 1.7));
+		float fine = nbl_o(nr*3.48 + 1.79 + folded.x*0.38, fp*3.48) - 0.50;
+		float vein = nlf_f(nr*1.68 + vec3(4.09, 8.31, 0.93) + folded.y*0.16, fp*1.68) - 0.52;
+		float c = clamp(0.48 + folded.y*0.81 + vein*0.64 + fine*0.46 - folded.x*0.19, 0.0, 1.0);
+		float x = flame_xlim(bulge + fine * 0.31 + vein * 0.05);
+		if (P.fb_misc.z > 0.0) {
+			o.aer = smoothstep(-0.12, 0.12, lq - (P.fb_misc.z - 1.0) - x * 0.12);
+		}
+		// (the aerosol pancake: lumpier, see the c1 FOAB 'grey pancake')
+		float disp = x * amp * (1.0 + 0.4 * o.aer);
+		// base on the ground: within ~0.3 R_v of the terrain the flame turns into churned dust and
+		// spray with a lumpy top that reaches a little beyond the flame, instead of a solid flame
+		// cut along the terrain (a ruler-straight line)
+		float base = 0.0;
+		if (base_zone) {
+			base = (1.0 - smoothstep(0.05 * hb, hb, p.y - x * hb * 0.4)) * (1.0 - o.aer);
+		}
+		// (only next to the flame's own surface: lumps of dust never stand apart from it)
+		disp += base * (0.10 + 0.14 * c) * (1.0 - smoothstep(0.0, 0.12, lq - 1.0 - disp));
+		float dd = lq - 1.0 - disp;
+		// a crisp, lumpy outline (a soft edge blends the flame with the sky into pastel)
+		float dens = 1.0 - smoothstep(-0.078, 0.047, dd);
+		o.cells = c;
+		float thickness = smoothstep(0.46, 0.97, lq);
+		// Curling soot gathers in the spaces between the orange pockets.
+		// Break up the outer shell as it cools, preserving small glowing holes.
+		float lane = 1.0 - smoothstep(0.10, 0.52 + 0.19*skin, c);
+		float dark = clamp(0.54 + 0.78*skin + 0.26*folded.x, 0.0, 1.0);
+		o.soot = thickness * dark * lane * (1.0 - 0.82*base);
+		o.base = base;
+		dens *= mix(1.0, 0.45 + 0.4*c, base);
+		dens *= 0.91 + 1.6*o.soot;
+		dens *= mix(1.0, 0.35 + 0.3*c, o.aer);
+		return dens;
+	}
+	float mot = clamp(P.fb_shape.y, 0.0, 1.0);
+	vec3 dir = q / max(lq, 1e-3);
+	// As the outline breaks up, sample farther inside the surface.
+	// Pure angular noise stretches every small ridge into a long spike.
+	float erupt = clamp(P.fb_misc.w,0.0,1.0);
+	vec3 nq = (mix(dir,qu,0.58*erupt) + qu * 0.12) * sc + vec3(seed(),seed()*0.7,age()*0.02);
+	vec3 nr = rot_oct() * nq;
+	float n1 = nlf_f(nq, fpn);
+	float n2 = nbl_o(nr * 2.3 + 3.1, fpn * 2.3);
+	// fb_misc.w = roughness 0..1 (CPU, pure in age): the young ball is bounded by the shock front
+	// (silhouette noise ~2-3 % of R, c1: 'cotton'/'dandelion fur' limb); the surface turns lumpy
+	// as the ball cools, rises and becomes turbulent
+	float rough = erupt;
+	float a_eff = amp * mix(0.15, 1.0, rough);
+	float pocket = nlf_f(nq*0.52 + vec3(1.7,2.6,3.1), fpn*0.52);
+	float bulge = mix(n1, 0.57*n1 + 0.43*pocket, rough);
+	float disp = (bulge-0.5)*2.0*a_eff + (n2-0.5)*a_eff*0.29*rough;
+	float dd = lq - 1.0 - disp;
+	// Break up the lower edge where the hot layer appears behind the dust.
+	float fold = (n1-0.46) * 0.19 + (n2-0.50) * 0.086;
+	float edge = (P.fb_misc.x - p.y) / max(R, 1.0) + mix(0.08*(n1-0.5), fold, 1.0-mot);
+	dd = max(dd, edge);
+	float dens = smoothstep(mix(0.008, 0.05, rough), -mix(0.03, 0.12, rough), dd);
+	// Curl the bright ridges around the darker pockets. Filter both scales
+	// against the pixel footprint so the wide shot holds during a zoom.
+	// Separate shell and volume coordinates. Projecting the direction
+	// of every sample onto the shell leaves radial streaks at depth.
+	vec3 layer = rot_oct()*(qu*sc*0.98 + vec3(seed(),seed()*0.7,age()*0.02));
+	vec3 warp = layer + vec3(n2-0.5, n1-0.5, n1-n2)*0.109;
+	float cells = nlf_f(warp*0.9 + 7.7, fpn*1.04);
+	float seams = nbl_o(warp*1.7 + 1.9, fpn*2.1);
+	float flakes = nbl_oc(layer*4.3 + cells*0.24, fpn*5.1);
+	o.cells = clamp(0.5 + 0.82*(cells-0.50) + 0.53*(seams-0.5) + 0.21*(flakes-0.5)
+		+ 0.18*(n1-0.5) - 0.27*smoothstep(-0.18,0.0,edge), 0.0, 1.0);
+	float fpr = g_fpm / max(R, 1e-3);
+	if (mot > 0.0) {
+		// Trinity 16 ms (Brixner): a smooth dome with a few soft blotches and bright spots. The
+		// march turns this into a temperature change (warm, slightly darker blotches; hotter spots),
+		// so the young ball never turns grey ('full Moon' at noon, fx-fire check 1)
+		float bl = nlf_f(qu * 0.55 + vec3(seed() * 0.31, 2.0, seed() * 0.17), fpr * 0.55);
+		float sp = nbl_f(qu * 0.42 + vec3(4.0, seed() * 0.53, 1.0), fpr * 0.42);
+		// strongest in the first tens of ms, gone by the second maximum (mot^3: no 'moon craters')
+		o.mott = mot * mot * mot * (0.8 * (bl - 0.5) + 1.0 * smoothstep(0.84, 0.95, sp));
+	}
+	if (skin > 0.0) {
+		// the cooling ball darkens in the lanes between convective cells (billow cell boundaries),
+		// the lanes widen as the skin forms; the cells keep glowing
+		float cn = nbl_o(qu * 1.6 + vec3(seed() * 0.7, 3.3, 1.1), fpr * 1.6);
+		float th = 0.18 + 0.34 * skin;
+		o.soot = skin * (1.0 - smoothstep(th - 0.1, th + 0.1, cn));
+	}
+	return dens;
+}
+
+// condensation sheets (refs Castle shots 3/4, Romeo): thin bright sheets on humid layers, not
+// flat discs: the sheet undulates with its layer, its thickness varies several-fold (lumpy, billowed
+// top, flatter underside), the outer edge is lobed and thins first, and as the sheet fades it
+// breaks into patches from the rim inward
+float rings_density(vec3 ph, out float bank_light) {
+	bank_light = 1.0;
+	float rdd = sdf_rings(ph);
+	if (rdd > 900.0) {
+		return 0.0;
+	}
+	float dr = 0.0;
+	float r = length(ph.xz);
+	for (int i = 0; i < 4; i++) {
+		vec4 rg = P.rings[i];
+		if (rg.w <= 0.0) {
+			continue;
+		}
+		float rr = max(rg.y, 1.0);
+		float th = max(rg.z, rr * 0.012);
+		float fi = float(i);
+		// A deep bank needs real variation through its depth. Extruding the
+		// thin-layer texture along Y produced tall white, detached strips.
+		if (column_mode() && th > rr * 0.05) {
+			float rim = r / rr;
+			if (rim > 1.06 || ph.y < 0.0) { continue; }
+			float life = clamp(rg.w * 0.625, 0.0, 1.0);
+			float a = max(age() - 2.0, 0.0);
+			vec3 q = vec3(ph.x, ph.y - rg.x, ph.z) / rr;
+			vec3 eddy = rot_oct() * vec3(q.x, q.y * 1.19 - 0.008*a, q.z);
+			vec3 uv = eddy * 0.79 + vec3(0.91,seed() * 0.11,2.64);
+			float px = g_fpm / rr;
+			float slow = nlf_f(uv * 0.62, px * 0.62);
+			float mid = nbl_f(uv * 1.24 + 0.25, px * 1.24);
+			float fine = nbl_oc(transpose(rot_oct()) * q * 3.7 + vec3(1.6, -a * 0.047, 2.6), px * 3.7);
+			float crest = 0.38*slow + 0.36*mid + 0.26*fine - 0.5;
+			// Lift the whole bank off the surface as it condenses around the
+			// shaft. Keep a heavy, shaded underside and a broken leeward edge.
+			float y0 = max(rg.x, th*1.47) + th*(0.33 + 0.38*(1.0-rim) + 0.39*(slow-0.5));
+			float dy = (ph.y - y0) / th;
+			float inner = smoothstep(0.09,0.43,rim);
+			float side = (rim - 0.49) / 0.476;
+			float up = dy / (dy > 0.0 ? 1.14 : 0.88);
+			float shape = sqrt(side*side + up*up) - 1.0;
+			float softness = 0.073 + 0.25 * (1.0 - life);
+			float bank = 1.0 - smoothstep(-softness,softness,shape-1.12*crest+0.27*(1.0-life));
+			float ragged = smoothstep(0.10+(1.0-life)*0.35,0.64,0.54+crest-0.12*rim);
+			float neck = (1.0 - inner) * (1.0 - smoothstep(0.36,1.09,abs(dy) - 0.43*crest));
+			float spray = max(bank, neck * 0.74) * (0.39 + 0.89*ragged);
+			spray *= smoothstep(0.14,0.62,ph.y/th) * (1.0-smoothstep(0.9,1.05,rim));
+			// The light volume cannot resolve folds beyond its outer cells.
+			// Reuse the eddies to shade cavities and the overhanging lip.
+			float shelf = dy + 1.1*crest + 0.47*(fine-0.5) - 0.14*rim;
+			bank_light = mix(0.115, 0.94, smoothstep(-0.64,0.69,shelf))
+				* mix(0.64,1.08,smoothstep(0.12,0.87,mid*0.55+fine*0.45));
+			dr = max(dr, spray * rg.w * 0.73);
+			continue;
+		}
+		float n_w = nlf(vec3(ph.xz / (rr * 1.1), seed() + fi * 3.1));
+		// Seen edge-on, any lateral detail narrower than a few sheet thicknesses is extruded through
+		// the sheet into vertical stripes (a 'picket fence'). So everything that changes the thickness
+		// or opens gaps varies on the lobe scale (smooth fBm, cells ~0.1 of the radius, tens of
+		// thicknesses), and the only finer detail - a gentle swell of the top surface - is at least
+		// ~3 sheet thicknesses and ~3 pixels across, with a small amplitude (wide, low bumps).
+		float n_l = nlf(vec3(ph.xz / (rr * 0.5), seed() + fi * 1.7 + 0.4));
+		float lat = max(th * 40.0, g_fpm * 60.0);
+		vec3 fq = vec3(ph.xz / lat, seed() + fi * 0.37);
+		float n_f = nbl_o(fq, g_fpm / lat);
+		float rim = r / rr;
+		// the humid layer is not flat: the sheet undulates over the radius
+		float yc = rg.x + (n_w - 0.5) * th * 3.0;
+		float tk = th * (0.45 + 1.1 * smoothstep(0.3, 0.7, n_l)) * (1.0 - 0.55 * smoothstep(0.45, 1.0, rim));
+		float dy = ph.y - yc;
+		float d = dy > 0.0 ? dy - tk * (0.75 + 0.5 * n_f) : -dy - tk * 0.7;
+		// lobed outer edge (lobes ~0.05-0.2 of the radius), eaten from outside in as the sheet fades
+		float n_e = nbl(vec3(ph.xz / (rr * 0.6), seed() + fi * 2.3 + 0.8));
+		float life = clamp(rg.w, 0.0, 1.0);
+		float edge_r = 0.8 + 0.3 * n_e - 0.3 * (1.0 - life);
+		float edge = 1.0 - smoothstep(edge_r - 0.14, edge_r + 0.03, rim);
+		// patches and gaps that open as it evaporates (outer parts first)
+		float pv = n_l * 0.6 + n_e * 0.4 - 0.25 * rim * rim;
+		float patchk = smoothstep(0.6 - 0.5 * life, 0.78 - 0.4 * life, pv);
+		dr = max(dr, smoothstep(th * 0.25, -th * 0.4, d) * edge * patchk * rg.w * (0.6 + 0.4 * smoothstep(0.3, 0.7, n_l)));
+	}
+	return dr;
+}
+
+float rings_density(vec3 ph) {
+	float unused;
+	return rings_density(ph, unused);
+}
+
+// ice caps / pileus / second tier; returns the extinction-weighted density in w_out
+float shells_density(vec3 ph, vec3 p, out float w_out) {
+	float di = 0.0;
+	w_out = 0.0;
+	for (int k = 0; k < 2; k++) {
+		vec4 sh = k == 0 ? P.ice : P.ice2;
+		if (sh.w <= 0.0) {
+			continue;
+		}
+		vec3 psh = k == 1 ? p : ph;
+		float dsh = sdf_shell(psh, sh);
+		if (k == 1) {
+			// second tier / bell skirt: a hollow open bell whose density fades toward the rim
+			dsh = abs(dsh + sh.z * 0.25) - sh.z * 0.25;
+		}
+		if (dsh < sh.z * 0.4) {
+			float n = nlf(ph / (sh.y * 0.5) + seed() + float(k) * 3.0) * 0.6 + nbl(ph / max(sh.z * 0.8, 1.0) + float(k)) * 0.4;
+			float dk = smoothstep(sh.z * 0.1, -sh.z * 0.3, dsh - (n - 0.5) * sh.z * 0.5) * sh.w * 0.3;
+			if (k == 1) {
+				float rim = length(psh.xz) / max(sh.y, 1.0);
+				dk *= 1.0 - smoothstep(0.6, 1.0, rim);
+				// On a deep bell the old hollow SDF left a bright cylinder
+				// around the darker smoke. Open the bottom, and draw wisps
+				// down the outside where the crest rolls away from the shaft.
+				float depth = smoothstep(0.54,0.84,sh.z / max(sh.y, 1.0));
+				if (depth > 0.0) {
+					vec3 q = (psh - vec3(0.0,sh.x,0.0)) / vec3(sh.y,sh.z,sh.y);
+					vec3 flow = q + vec3(0.12, -age()*0.014 + rim*0.36, seed()*0.07);
+					float footprint = g_fpm / max(1.0,min(sh.y,sh.z));
+					float curl = nbl_f(rot_oct()*flow*1.08, footprint*1.08);
+					float fray = nbl_oc(transpose(rot_oct())*flow*3.2, footprint*3.2);
+					float tissue = 0.47*curl + 0.36*n + 0.17*fray;
+					float turn = q.y + 1.14*rim*rim - 0.78 + 0.82*(curl-0.5) + 0.48*(n-0.5) + 0.21*q.x;
+					float edge = mix(0.154,0.31,smoothstep(0.23,0.7,rim));
+					float arc = 1.0-smoothstep(0.0,edge+0.18*fray,abs(turn));
+					float strand = smoothstep(0.22,0.69,tissue);
+					float holes = 0.06 + 1.11*strand*smoothstep(0.28,0.62,n);
+					float bow = sh.w*(0.134*arc+0.014)*holes;
+					bow *= smoothstep(0.19,0.48,rim) * (1.0-smoothstep(0.75,1.0,rim+0.14*(0.5-n)));
+					bow *= smoothstep(-0.43,-0.14,q.y) * (1.0-smoothstep(0.81,1.05,q.y));
+					dk = mix(dk,bow,depth);
+				}
+			}
+			di += dk;
+			w_out += dk / max(sh.z, 5.0);
+		}
+	}
+	return di;
+}
+
+// ground dust swept up behind the front (and the precursor jet ahead of it, where physics allows).
+// R3 refs (Upshot-Knothole, Teapot dust walls): a ragged, billowing front whose height varies
+// several-fold along it, a rounded leading edge, rising jets, and dust lofted by the wind behind
+// the front that keeps climbing and thins out. The height map is fixed on the ground (lofted dust
+// stays where it was raised), so the front changes shape as it sweeps over it. lod != 0: the
+// large-scale shape only (light taps).
+float dust_density(vec3 p, int lod, out float n_out) {
+	n_out = 0.5;
+	g_du_top = 0.0;
+	g_du_mean = 0.0;
+	g_du_loc = 0.0;
+	g_du_x = 1e6;
+	g_du_in = 1e6;
+	if (P.dust.z <= 0.0 || P.dust.x <= 1.0) {
+		return 0.0;
+	}
+	float r = length(p.xz);
+	float R = P.dust.x;
+	float h = P.dust.y;
+	if (p.y < -h * 0.3) {
+		return 0.0;
+	}
+	float cell = max(h * 1.6, 1.0);
+	if (P.dust_misc.w < 0.0) {
+		// spall / heave over a buried charge (before the gas vents): the ground jumps as a low,
+		// lumpy soil dome - tallest over the charge, no edge at its rim - with dust and clods
+		// shaken up from its cracks. Not a flat sheet.
+		float rr = r / R;
+		if (rr > 1.3) {
+			return 0.0;
+		}
+		float ns = nlf(vec3(p.xz / (cell * 3.0), seed() + 0.71));
+		float nf = lod == 0 ? nbl_o(vec3(p.xz / cell, p.y / cell + seed()), g_fpm / cell) : 0.5;
+		n_out = nf;
+		float dome = h * max(1.0 - rr * rr, 0.0) * (0.7 + 0.6 * ns);
+		float skin = smoothstep(dome + h * 0.06, dome - h * 0.18, p.y + (nf - 0.5) * h * 0.7) * smoothstep(1.05, 0.85, rr);
+		float puff_h = h * 0.8 * smoothstep(0.45, 0.85, nf) * smoothstep(1.2, 0.5, rr);
+		float puff = smoothstep(dome + puff_h, dome, p.y) * smoothstep(0.4, 0.75, nf) * 0.55;
+		g_du_top = dome + puff_h * 0.5;
+		g_du_mean = 0.8;
+		g_du_loc = max(skin * 1.3, puff);
+		return g_du_loc * P.dust.z;
+	}
+	// ---- height map along the front: lumps ~20 wall heights wide, 0.45..1.95 h tall (mean ~1.2 h,
+	// so the visible top reaches the dust height h of the model), jets above that. The map varies
+	// mostly AROUND the ring (sampled near the front circle): seen across the ring, a line of sight
+	// runs through the wall's whole depth and the tallest lump along it sets the silhouette, so a
+	// map varying as much along the radius flattened every distant view into a level band.
+	vec2 cs = r > 1e-3 ? p.xz / r : vec2(1.0, 0.0);
+	float n_big = nlf(vec3(mix(p.xz, cs * R, 0.75) / (cell * 12.0), seed()));
+	// x: metres behind the shock front (positive inside). The dust is raised by the wind BEHIND the
+	// front, so its toe lags the front by ~0.3 h (the front and the Mach stem stay in front of it);
+	// the toe bulges and lags with the lumps
+	float x = R - r - h * 0.3 + (n_big - 0.5) * h * 0.8;
+	float tail = max(P.dust_misc.w, h * 4.0);
+	// rounded leading edge (quarter ellipse over the toe); behind it the dust keeps climbing
+	float toe = max(h * 1.1, 0.8);
+	float nose = sqrt(clamp((x + toe * 0.25) / toe, 0.0, 1.0));
+	float xb = max(x, 0.0) / tail;
+	float rise = nose * (1.0 + 0.3 * xb / (0.6 + xb));
+	float jet_k = 0.3 + 0.7 * P.dust.w * smoothstep(0.3, 0.7, n_big);
+	float hloc = h * (0.45 + 1.5 * smoothstep(0.25, 0.75, n_big));
+	// precursor (thermal layer) ahead of the main front: extent along the radius and the tallest it
+	// can be here (with its jets)
+	bool prec = P.dust_misc.y > 0.0;
+	float lead = P.dust_misc.z;
+	float xp = (R + lead) - r + (n_big - 0.5) * lead * 0.3;
+	float ph0 = P.dust_misc.y * (0.5 + 0.5 * smoothstep(0.3, 0.8, n_big));
+	float ph_max = ph0 + P.dust_misc.y * 0.6;
+	float pre_len = lead + h * 3.0;
+	// empty-space early outs (most samples of the envelope): above the tallest possible jet + billow,
+	// past the faded tail or ahead of the toe, and outside the precursor layer
+	bool main_here = p.y < (hloc + h * jet_k) * rise * 1.35 && x < tail * 1.6 && x + P.dust_misc.x * 1.5 * R > -toe * 0.6;
+	bool pre_here = prec && p.y < ph_max * 1.4 && xp > -ph_max * 0.25 && xp < pre_len * 1.6;
+	if (!main_here && !pre_here) {
+		return 0.0;
+	}
+	// jets: sparse plumes rising well above the wall. The jet field is 3D (it drifts and changes
+	// with height) and a plume widens as it climbs, so the wall never reads as extruded columns.
+	float yj = p.y / (cell * 3.0);
+	float n_mid = nbl(vec3(p.xz / (cell * 4.5) + vec2(yj * 0.25, -yj * 0.15), yj * 0.6 + seed() + 0.37));
+	float jet = smoothstep(0.64 - 0.12 * clamp(p.y / (h * 2.5), 0.0, 1.0), 0.88, n_mid);
+	hloc += h * jet_k * jet;
+	float top = hloc * rise;
+	// the sheet leans back over the ground (a rolling wave, not a wall)
+	float lean_x = x + P.dust_misc.x * clamp(p.y / max(top, 0.1), 0.0, 1.5) * R;
+	float yf = p.y / max(top, 0.1);
+	// exact early out before the billow lookup (the jet now known): the billow noise is in [0, 1],
+	// so past these bounds the wall (top, toe, tail) and the precursor layer are zero whatever it
+	// returns
+	bool main_live = main_here && yf < 1.35 && lean_x > -toe * 0.6 && lean_x < tail * 1.6;
+	bool pre_live = false;
+	if (pre_here) {
+		float ph_t = ph0 + P.dust_misc.y * 0.6 * jet;
+		float hp_t = ph_t * (0.3 + 0.7 * smoothstep(-ph_t * 0.2, ph_t * 1.5, xp));
+		pre_live = xp > -ph_t * 0.25 && xp < pre_len * 1.6 && p.y < max(hp_t, 0.1) * 1.4;
+	}
+	if (!main_live && !pre_live) {
+		return 0.0;
+	}
+	// ---- billows: rounded lumps about one wall height across, boiling slowly upward
+	float nb = 0.5;
+	if (lod == 0) {
+		vec3 bp = vec3(p.xz / cell, (p.y - age() * h * 0.6) / cell + seed());
+		nb = nbl_o(bp, g_fpm / cell) * 0.62 + n_mid * 0.38;
+	}
+	n_out = nb;
+	// translucent, ragged top (half density at ~0.85 of the local top); the face is billowed too
+	float a = smoothstep(1.1, 0.55, yf + (nb - 0.5) * 0.5);
+	a *= smoothstep(-toe * 0.2, toe * 0.7, lean_x + (nb - 0.5) * toe * 0.8);
+	// dust settles / thins behind the front; the lofted tail is thinner than the head of the wall
+	float body = exp(-max(lean_x, 0.0) / tail) * (0.45 + 0.55 * exp(-max(lean_x, 0.0) / max(h * 2.0, 1.0)));
+	body *= 1.0 - smoothstep(tail * 1.1, tail * 1.6, lean_x);
+	a *= body;
+	// holes and denser lumps inside
+	a *= 0.35 + 0.9 * smoothstep(0.3, 0.75, nb);
+	// for the analytic self-shadow (dust_tau): local top and mean density of the dust column
+	g_du_top = main_here ? top * 0.9 : 0.0;
+	g_du_mean = main_here ? body * 0.6 : 0.0;
+	g_du_x = max(lean_x + toe * 0.3, 0.0);
+	g_du_in = max(tail * 1.2 - lean_x, h);
+	// precursor: a turbulent dust layer running AHEAD of the main front (thermal layer): a low toe at
+	// its leading edge, thickening behind it into a layer ~1-2 h tall with jets to ~3 h, merging into
+	// the main wall
+	if (pre_here) {
+		float ph = ph0 + P.dust_misc.y * 0.6 * jet;
+		float hp = ph * (0.3 + 0.7 * smoothstep(-ph * 0.2, ph * 1.5, xp));
+		float pre = smoothstep(-ph * 0.25, ph * 0.35, xp) * (1.0 - smoothstep(pre_len, pre_len * 1.6, xp));
+		float pv = pre * smoothstep(1.1, 0.45, p.y / max(hp, 0.1) + (nb - 0.5) * 0.6);
+		a = max(a, pv * (0.45 + 0.6 * smoothstep(0.3, 0.75, nb)) * 0.85);
+		g_du_top = max(g_du_top, hp * 0.8);
+		g_du_mean = max(g_du_mean, pre * 0.55);
+		// the precursor runs ahead of the wall: the way out toward the open range starts at its toe
+		g_du_x = max(xp + ph * 0.25, 0.0);
+		g_du_in = max(g_du_in, xp + tail);
+	}
+	g_du_loc = a;
+	return a * P.dust.z;
+}
+
+// Wilson cloud (R2 / refs Able, Nutmeg, Castle): condensation in the negative phase behind the
+// front, a dome around the burst; translucent, textured, with a soft ragged outline (density ramps
+// in over ~10 % of the radius instead of a hard elliptical edge), patchy, banded by humid layers
+// (the art key 'flatten' below 1 strengthens the banding), evaporating in holes, clearing upward
+// from the bottom as it dies.
+float wilson_density(vec3 p, out float n_out) {
+	n_out = 0.5;
+	if (P.wilson.w <= 0.0 || P.wilson.x <= 1.0) {
+		return 0.0;
+	}
+	vec3 sc = wilson_scale();
+	vec3 q = (p - vec3(0.0, P.wilson_misc.w, 0.0)) / sc;
+	// bell: the lower part flares a little over the ground / water
+	q.xz /= 1.0 + 0.03 * smoothstep(0.1, -0.7, q.y);
+	float lq = length(q);
+	float ri = 1.0 - P.wilson.z;
+	if (lq > 1.12 || lq < ri - 0.06) {
+		return 0.0;
+	}
+	// cleared from the bottom up as it dies (qy below; n in 0..1)
+	if (q.y + 0.225 <= P.wilson_misc.y - 0.25) {
+		return 0.0;
+	}
+	float n_lo = nlf(q * 0.9 + vec3(seed(), seed() * 0.37, age() * 0.02));
+	float n_hi = nbl(q * 2.6 + vec3(seed() * 0.5, age() * 0.04, 1.7));
+	// soft, ragged outer surface; a gradual inner edge
+	float outer = 1.0 + (n_lo - 0.5) * 0.16 + (n_hi - 0.5) * 0.08;
+	float w = smoothstep(outer, outer - 0.13, lq) * smoothstep(ri - 0.05, ri + 0.4 * P.wilson.z, lq);
+	if (w <= 0.0) {
+		return 0.0;
+	}
+	float n_fi = nbl_o(q * 7.5 + vec3(1.3, seed(), age() * 0.06), g_fpm / max(P.wilson.x * 0.133, 1.0));
+	float n = n_lo * 0.5 + n_hi * 0.32 + n_fi * 0.18;
+	n_out = n;
+	// cumuliform patches and thin gaps instead of a uniform matte surface
+	float dens = w * (0.22 + 1.0 * smoothstep(0.36, 0.8, n));
+	// humid layers: soft horizontal bands that come and go along the dome
+	float layers = clamp(P.wilson_misc.z + (1.0 - P.wilson.y) * 0.8, 0.0, 1.0);
+	if (layers > 0.0) {
+		float band = sin(q.y * 8.0 + (n_lo - 0.5) * 5.0 + seed()) * 0.5 + 0.5;
+		dens *= mix(1.0, 0.3 + 1.25 * smoothstep(0.35, 0.92, band), layers);
+	}
+	float evap = P.wilson_misc.x;
+	float hole = smoothstep(evap * 0.85 - 0.15, evap * 0.85 + 0.3, n_lo * 0.6 + n_hi * 0.25 + n_fi * 0.15);
+	dens *= mix(1.0, hole, smoothstep(0.0, 0.3, evap)) * (1.0 - 0.6 * evap);
+	float qy = q.y + (n - 0.5) * 0.45;
+	dens *= smoothstep(P.wilson_misc.y - 0.25, P.wilson_misc.y + 0.4, qy);
+	return dens;
+}
+
+float dome_density(vec3 p0, out float crack) {
+	crack = 0.0;
+	float sdome = sdf_dome(p0);
+	if (sdome >= P.dome_u.x * 0.05) {
+		return 0.0;
+	}
+	float cn = nlf(p0 / max(P.dome_u.x * 0.6, 1.0) + seed());
+	crack = P.dome_u.z * (1.0 - smoothstep(0.0, 0.035, abs(cn - 0.5)));
+	float dd = smoothstep(P.dome_u.x * 0.01, -P.dome_u.x * 0.02, sdome - (nlf(p0 / max(P.dome_u.x * 0.5, 1.0)) - 0.5) * P.dome_u.y * 0.2);
+	return dd * smoothstep(1.5 * P.dome_u.x, 1.1 * P.dome_u.x, length(p0.xz));
+}
+
+// conservative distance to the nearest non-empty structure (for empty-space skipping); sd_hard:
+// the same for the structures with sharp surfaces only (not the diffuse skirt, dust and Wilson)
+float scene_sdf(vec3 p0, out float sd_hard) {
+	vec3 ph = wind_head(p0);
+	vec3 p = wind_stem(p0);
+	sd_hard = min(min(sdf_fireball(ph), sdf_head(ph)), min(sdf_stem(p),
+		min(sdf_rings(ph), min(sdf_shell(ph, P.ice), sdf_shell(ph, P.ice2)))));
+	sd_hard = min(sd_hard, sdf_dome(p0));
+	return min(sd_hard, min(sdf_skirt(p), min(sdf_dust(p0), sdf_wilson(p0))));
+}
+
+// extinction coefficients scale with the structure size (optically thick clouds)
+// size-relative extinction (art-directed effective value, R2 2.4: tau_R 20-40): denser than v2.0
+// (22 / 7) so billow surfaces are crisp and their sun-facing sides separate from the crevices
+float k_head() { return 40.0 / max(min(P.head.w, P.head_shape.x * 2.0), 1.0); }
+float k_stem() { return 11.0 / max(P.stem.z, 1.0); }
+float k_skirt() { return 5.0 / max(P.skirt.y, 1.0); }
+// fireball: the young nuclear ball is opaque (we see its surface); a cooling ball and an HE flame
+// are a little thinner (the view reaches below the outer lumps into the hotter gas)
+float k_fb() { return (P.fb_misc.y > 0.0 ? 13.0 : mix(14.0, 7.0, clamp(P.fb_shape.w, 0.0, 1.0))) / max(P.fb.w, 1.0); }
+float k_ring() { return 1.0 / 600.0; }
+float k_dome() { return 4.0 / max(P.dome_u.y * 0.1, 0.5); }
+float k_dust() { return 2.2 / max(P.dust.y, 0.5); }
+
+// The dust wall gets its own optical depth toward a direction (it is not in the light volume, see
+// coarse_extinction): shaded lower parts and a dark outer face toward a light behind the wall instead
+// of a uniformly lit plate. Analytic (no texture taps), from what dust_density left for this sample:
+// the way out is the shorter of the climb to the top of the local column and the run across the
+// ring (outward to the leading edge, or inward through the rest of the wall toward ground zero), at a
+// density between the column mean and the sample's own (denser lumps shade more: billow texture).
+float dust_tau(vec3 p, vec3 dir) {
+	float up = max(g_du_top - p.y, 0.0);
+	float path = up / max(dir.y, 0.05);
+	float rl = length(p.xz);
+	if (rl > 1.0) {
+		// dir_r > 0: toward ground zero (deeper into the wall), < 0: out toward the open range
+		float dir_r = -dot(dir.xz, p.xz) / rl;
+		float run = dir_r > 0.0 ? g_du_in / max(dir_r, 1e-3) : g_du_x / max(-dir_r, 1e-3);
+		path = min(path, run);
+	}
+	path = min(path, max(P.dust.y * 12.0, 3.0));
+	float dens = mix(g_du_mean, min(g_du_loc, 1.3), 0.5);
+	return dens * P.dust.z * k_dust() * path;
+}
+float k_wilson() { return P.wilson.w / max(P.wilson.x * P.wilson.z * 0.6, 1.0); }
+
+// Coarse extinction (1/m) of everything except the fireball, for the light volume.
+float coarse_extinction(vec3 p0) {
+	vec3 ph = wind_head(p0);
+	vec3 p = wind_stem(p0);
+	float c;
+	vec2 rc;
+	float n;
+	float s = 0.0;
+	s += head_density(ph, 1, c, rc) * k_head();
+	s += stem_density(p, 1, n) * k_stem();
+	s += skirt_density(p, 1, n) * k_skirt();
+	s += rings_density(ph) * k_ring();
+	float wi;
+	shells_density(ph, p, wi);
+	s += wi;
+	// (no dust wall: it shades itself analytically in dust_tau; in the light volume as well it was
+	// shaded twice inside the volume's box and once outside, a vertical seam in the wall)
+	s += wilson_density(p0, n) * k_wilson();
+	float cr;
+	s += dome_density(p0, cr) * k_dome();
+	return s;
+}

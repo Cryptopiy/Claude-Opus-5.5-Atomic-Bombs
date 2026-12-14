@@ -1,0 +1,73 @@
+{
+  "_comment": "Tsar Bomba (bomb 20) art overrides, cycle c1 review (docs/v2/review/c1/b20_tsar/review.json, SYNTHESIS.md section 3 'tsar'). Measured sizes and timings stay from bombs.json / research_values.json: fireball_r_m 4000, cloud_top_m 65000, cap_radius_m 35000 (70 km lower tier), top_keys (overshoot 67 km at 8 min, 64 km at 700 s), fb_fade_s, near_m 70000.",
+  "_verified": "tune round, 960x540, docs/v2/tmp/tune/tsar r1-r6 (zoom dawn 0.5-720 s, near 52.5 km 4-420 s, zoom night 0.5-660 s): orange 0.5 s ball, yellow cells at 1.5 s, mottled orange dome with dark lanes at 25 s (night), continuous column under the ball from 25 s, glowing toroid cap on an attached stem at 60 s, no ice halo, ~49 km cap at 420 s, a pale wider upper lid at 600-720 s.",
+
+  "_why_fb_temp_keys": "c1: no keys, so the ball was cream-white at 0.5 s and a white disc at 1.5-10 s. The colour minimum sits at BlastPhysics.t_min = 0.265 s (3.5 W^0.4 ms, D060), together with the flash dip: Brode 1968 eq. 28 60 W_Mt^0.4 ms +-35% = 0.29 s (0.19-0.39 s), DNA EM-1 1978 0.21-0.36 s at the 4 km burst density. The old 0.55-0.6 s minimum came from NWA's '560 ms', which is the superseded G&D 1962/64 law 0.0025 W^0.5 = 0.559 s; it is not a measurement, and no Soviet, Rosatom, CWIHP or film source gives a sub-second timing (D061). research: at ~0.27 s an orange-red opaque ball about 3-4 km across, main maximum ~4-5 s (G&D 1977 0.0417 W^0.44 = 4.9 s), then white -> yellow -> orange while the top reaches 10.5 km at 15-20 s, dull red then red-brown over 40-70 s. Values from 1 s on are unchanged from SYNTHESIS tsar #2. Keys before the minimum are the c1 values (BlastPhysics' log fall from 60000 K, kept a little colder) with their times scaled by 0.265/0.55, so the 60000 K plateau ends at 0.01 t_min = 0.00265 s; the coldest key (2600 K) is at t_min. The first key lies below _keys_log's 1 ms clamp, so the sqrt(t/t0) ramp before the first key never applies.",
+  "fb_temp_keys": [
+    [0.0001, 60000.0],
+    [0.00265, 60000.0],
+    [0.0048, 40000.0],
+    [0.0096, 25000.0],
+    [0.024, 13500.0],
+    [0.048, 8500.0],
+    [0.096, 5300.0],
+    [0.17, 3300.0],
+    [0.22, 2700.0],
+    [0.265, 2600.0],
+    [1.0, 3800.0],
+    [2.0, 5300.0],
+    [5.0, 6500.0],
+    [10.0, 5800.0],
+    [15.0, 4500.0],
+    [20.0, 3600.0],
+    [40.0, 2400.0],
+    [70.0, 1300.0]
+  ],
+
+  "_why_fireball_brightness": "c1: 2.0 drove the whole ball into clipping (centre 252,248,243 at 10 s), so the cell pattern turned into straight facets; SYNTHESIS tsar #2: 1.1. The remaining clip at 4-10 s is the missing highlight roll-off (S2f, shared code).",
+  "fireball_brightness": 1.1,
+
+  "_why_fireball_noise": "c1: 0.05 at scale 3 = a few broad lobes that read as a 7-gon limb once the interior clips. More, smaller cells (dark lanes/mottling on the dome, refs dominic_bighorn_001, dfb_bighorn_lumpy_top) with a moderate limb displacement: the refs keep a crisp dome edge, and r1 at 0.12/8 gave a cotton limb at 0.5 s (SYNTHESIS asked 0.15 at 9; the crisp early limb itself is S2b code).",
+  "fireball_noise": 0.1,
+  "fireball_noise_scale": 7.0,
+
+  "_why_reflect_cut_t": "research key_timings: the reflected shock strikes the fireball bottom at ~6-8 s and flattens/lifts it (tsar_fireball_1961.jpg D-shape). Cut from 6 s (was 6.5). The deeper 0.55 R chord is code.",
+  "reflect_cut_t": 6.0,
+
+  "_why_cap_keys": "c1 sev3: a narrow round bun (51 km wide, thickness/width 0.53 at 420 s). Lower tier per the dossier: ~16 km at 40 s (bombs.json), ~40 km at 2-3 min (research), 70 km by ~10 min (Chernyshev 2011 / VNIIEF; the 95 km upper tier is tier2). Flatter aspect (SYNTHESIS tsar #1) so the cap turns into a lid from 2 min on. Kept at the data, not SYNTHESIS' 75/80 km (above the measured 70 km): r1-r3 show the cap ~0.78x its profile diameter on screen (~49 km at 420 s for 64 km; dome ellipsoid at 0.9 R plus a soft rim), which is renderer work (S8).",
+  "cap_d_keys": [
+    [40.0, 16000.0],
+    [150.0, 40000.0],
+    [300.0, 57000.0],
+    [420.0, 64000.0],
+    [600.0, 70000.0]
+  ],
+  "cap_aspect_keys": [
+    [1.0, 0.75],
+    [60.0, 0.6],
+    [120.0, 0.5],
+    [360.0, 0.3],
+    [600.0, 0.22]
+  ],
+
+  "_why_tier2": "c1 sev3: the upper tier was buried inside the cap top. Upper tier 95 km wide (radius_m 47500, research) and flatter, at the top: height_rel 0.95 (lens 60.9-64.25 km, the reviewer's 60-64 km), so the 67 km overshoot dome pokes through it at ~8 min and it is flush with the settled 64 km top at ~11 min. It forms after the cloud reaches its top (research: two tiers 'by ~10 min', after the 8-10 min overshoot): t_on 0.5 t_stab = 366 s, when the top_keys top passes ~62 km. r2 (t_on 110 s) showed it as a floating saucer 10-20 km ABOVE the still rising cap at 120-240 s (tier2 height is absolute). dur 0.42 t_stab: radius 20 -> 40 -> 47 km at 420 / 600 / 680 s with the current growth (0.3 + 0.7 x), 32 -> 43 -> 47.5 km with the S8 growth from 0.6; opacity 1.4 so the ice_state fade (from x 0.7) still leaves ~1.0 at 660 s and ~0.6 at 700 s. Solid-lens rendering is S8 code.",
+  "tier2": {"t_on": 0.5, "dur": 0.42, "opacity": 1.4, "radius_m": 47500.0, "height_rel": 0.95, "half_m": 2500.0},
+
+  "_why_ice_cap": "c1 sev2: a fuzzy white brim around the cap top at 60-240 s (dur 0.4 at 0.8 opacity). No pileus is documented for Tsar (dry polar stratosphere above 30 km); the documented condensation is the upper tier. Dropped (opacity 0, SYNTHESIS tsar #5 'or drop it').",
+  "ice_cap": {"t_on": 0.05, "dur": 0.08, "opacity": 0.0, "r_rel": 0.95, "lift": 0.0},
+
+  "_why_head_appear_s": "r1 (bombs.json [8,30]): at 25 s a grey cotton cloud head already wrapped the still opaque 3200 K ball. research: 20-40 s is a red-orange mottled dome (the ball itself), the cloud condenses out of it as the glow fades over 40-70 s (fb_fade_s [30,70]); head 0.33 at 25 s, full at 45 s.",
+  "head_appear_s": [15.0, 45.0],
+
+  "_why_stem": "c1 sev3: ball and cap floating over a ~2 km stump at 25 s, ghost stem at 60 s. research: the shock hits the snow below at ~3 s (stem_delay 12 -> 3) and a pale column of snow and condensation reaches ~10 km under the dome by 20-40 s (stem_speed_rel 0.75 -> 1.5: front ~8 km at 25 s, ~12.5 km at 40 s, ~19 km at 60 s, joining the cap underside at ~95 s). Denser (0.2 -> 0.35, SYNTHESIS tsar #4), less corkscrew (0.35 -> 0.15, S8 default).",
+  "stem_delay": 3.0,
+  "stem_speed_rel": 1.5,
+  "stem_density": 0.35,
+  "stem_wobble": 0.38,
+  "stem_bolus": 0.61,
+  "wake_ramp_s": [14.0, 38.0],
+  "bank_glow_keys": [[20,0.0],[55,0.94],[90,0.57],[135,0.14],[175,0.0]],
+
+  "_why_dust_color": "the shock-raised ring is snow dust ('a snow-dust ring runs out from ~3 s'), not desert soil (default tan); same white as skirt_color",
+  "dust_color": [0.92, 0.93, 0.95]
+}

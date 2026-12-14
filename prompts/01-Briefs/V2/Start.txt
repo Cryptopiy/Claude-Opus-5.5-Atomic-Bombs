@@ -1,0 +1,7 @@
+ultracode
+
+Read PROMPT_atomic_bombs_v2.md in the project root and carry out the task through the completion checklist in section 15. Use the existing Godot 4.7.2 game as the baseline. Preserve V1.
+
+Respect the project render limits in section 0.1. Run only one rendering Godot instance at a time. The brief covers Blender assets, sound design, a detailed destructible environment, visual effects, independent art-direction reviews and matched V1/V2 comparisons. Preserve unrelated work.
+
+Record the start time in docs/v2/TIMELOG_V2.md. Keep the work on the project branch and do not push. At the end, report verified results, remaining limitations and the available time, token and cost figures.

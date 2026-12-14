@@ -937,13 +937,18 @@ void fragment() {
 		}
 	}
 
-	// ---- fireball light: warm flash tint on the side facing the blast
-	if (g_fireball_color.w > 0.0 && g_fireball.w > 0.0) {
-		vec3 L = g_fireball.xyz - wp;
-		float d = length(L);
-		float ndl = max(dot(nw, L / max(d, 1e-3)), 0.0);
-		float k = pow(g_fireball.w / max(d, g_fireball.w), 2.0);
-		emis += alb * g_fireball_color.rgb * min(g_fireball_color.w * k * 0.25 * flash_tint_gain, 6.0) * ndl;
+	// ---- fireball light (v2.2): the FireKey light carries the irradiance at the camera along the
+	// camera ray (with shadows); this tops it up to the true inverse-square irradiance and direction
+	// at this point (objects near ground zero get many times the camera's light)
+	if (g_fb_irr.w > 0.0 && g_fb_light.w > 0.0) {
+		vec3 lw;
+		float e = atm_fb_irradiance(wp, lw);
+		float e_ref = g_fb_irr.w;
+		float ndl_t = max(dot(nw, lw), 0.0);
+		float ndl_r = max(dot(nw, g_fb_light.xyz), 0.0);
+		float top = e * atm_fb_knee(e) * ndl_t - e_ref * atm_fb_knee(e_ref) * ndl_r;
+		vec3 fcol = g_fb_irr.rgb / e_ref;
+		emis += alb * fcol * max(top, 0.0) * ATM_SUN_ENERGY * flash_tint_gain;
 	}
 
 	// ---- engulfed by the fireball: black glassy remains, glowing for a while

@@ -1,0 +1,64 @@
+{
+  "_about": "v2 art overrides for #13 Sedan (merged over the bombs.json profile). Review c1 b13: score 3. Measured data unchanged: col_top_keys (ejecta 610 m at 13 s, top 3.7 km at 330 s), dome 90 m x 170 m at 3 s, vent 3.0 s, crater 185/98 m, cloud_top 3.7 km, cap_radius 1 km (2 km cap). Verified c2-tune renders: docs/v2/tmp/tune/sedan r4z (zoom noon), r5n (near 4.2 km noon), r6zn (zoom night, final values).",
+
+  "_why_bush": "sev3 eruption 4-25 s was a pale translucent smear with flat wings: strong discrete radial jets (spiky dark bush, ref 02, sd_far_ejecta_spikes) held to ~10 s and faded into the lumpy column by 18 s, sharp density ramp + fine octave (col_detail), denser column (opaque: bush core/sky luminance 0.67 at 3.6 s, column/sky 0.47-0.53 at 10-120 s, slate B/R 1.15). col_density_keys (4.0 early, 2.0 by 25 s) is [code]; 4.0 throughout, the late column thins through col_fade.",
+  "jet_amount": 0.8,
+  "jet_fade_s": [9.0, 18.0],
+  "col_detail": 1.0,
+  "col_density": 4.0,
+
+  "_why_proportions": "sev2 'hay bale' at 25 s and 'trash can' at 60-120 s (w/h 1.3 and 0.7): a narrow base that widens upward (bush ~1.5-2x wider than tall at 4-5 s as in sd_far_dark_dome_cloud, column 2-2.5x taller than wide at 30-60 s as in sd_far_columns_settling) and spreads with age: top width ~0.42 km at 3.6 s (not wider: a wide column shorter than its fade length is the translucent 'wings' of c1), ~0.5 km at 25 s, w/h ~0.45 at 60 s, ~1 km at 120 s, mid-stem ~1.3 km late; smaller foot flare (the hard grey hump at the foot).",
+  "col_radius": 140.0,
+  "col_spread": 1.4,
+  "col_cone": 0.45,
+  "col_waist": 0.0,
+  "col_flare": 1.2,
+
+  "_why_top": "sev3 late 'boot'/'knob' silhouette 240-420 s: the head stays small inside the ragged column top until ~60 s, and stays about as wide as the stem top up to ~4 min (a capless tower, no mushroom cap: c2-tune run 2 with an early wide head read as a capped mushroom), then spreads late (slow sqrt growth over 800 s, x6.3) into a flatter lumpy layer ~2.1 km wide (research cap 2 km), ~1.6x the mid-stem at 420 s, sitting ON the column top (centre 0.89 h) with its top at ~3.7 km; cap_aspect_late is [code], 0.32 is the compromise. Head density 2.4 so the diluted top (x0.3) stays opaque. head_noise_scale is a cell-size factor in vol_fields head_density (smaller = finer billows), so finer is < 1, not 2.5.",
+  "col_cap_r": 220.0,
+  "cap_late_grow": 6.3,
+  "cap_grow_time": 800.0,
+  "cap_aspect": 0.32,
+  "cap_center_k": 0.89,
+  "cap_appear": 20.0,
+  "head_lobes": 1.0,
+  "head_noise_scale": 0.6,
+  "head_density": 2.4,
+
+  "_why_lean": "sev3 lean: the stem shears linearly up to 1.5 x 1850 m, so the axis tilt is atan(|w| t 1.5 / 2775 m): 35 deg at 420 s with |w| 4 m/s. |w| 1.2 m/s -> 15 deg at 420 s (review target <= 15 deg). The ~19 km/h N-NNE figure is the transport of the stabilised cloud (fallout track), not the column lean of the first minutes. Measured lean in the renders ~8-10 deg at 420 s. The lower column thins from 270 s (x0.44 at 420 s, dossier beat 6).",
+  "wind": [1.05, -0.6],
+  "col_fade": 270.0,
+
+  "_why_palette": "sev2 warm taupe column with weak contrast: dossier palette 'dark slate/grey-brown column, cream streamers, beige-grey surge'. Neutral dark slate-grey (slightly brown) stem and young top, lightening to grey-tan as the top dilutes (whiten 600 s). Blue skylight in the shadows is [code] (S12).",
+  "stem_color": [0.18, 0.165, 0.15],
+  "head_color_early": [0.185, 0.17, 0.155],
+  "head_color_late": [0.30, 0.27, 0.23],
+  "whiten_s": 600.0,
+
+  "_why_vent": "sev2 vent glow invisible by day, dull red blob at night: peach-orange start (ref 03 shows a peach-white core in the vents), larger and longer (3.0-4.8 s, dossier glow over 3-4 s), finer turbulent cells between the clods. emission back to the nuclear default scale (1600, the same radiance per temperature as every other nuclear ball; 250 was a v1 value). vent_glow = the visible fraction of glowing gas between the dark clods (~0.3); below 0.3 the vent also stays out of the fireball spot-metering branch, which is what S6 asks for buried kinds (night meter drop 0.59 EV instead of 1.6 EV). Renders: peach-salmon 203,160,140 at noon 3.6 s, orange glow between dark clods at night.",
+  "vent_temp": [2500.0, 1200.0],
+  "vent_radius": 85.0,
+  "vent_duration": 1.8,
+  "vent_glow": 0.28,
+  "emission": 1600.0,
+  "fireball_noise": 0.75,
+  "fireball_noise_scale": 6.0,
+
+  "_why_dome": "sev2 dome darker/greyer than the ground it grows from (default dome colour = ground x 0.6): pale tan fresh soil, a little lighter than the playa flat (dossier 'smooth pale-tan dome', sd_near_dome_large). Render 2.5 s: dome lit top ~177 vs flat 172. Cracks/spall are [code].",
+  "dome_color": [0.74, 0.63, 0.48],
+
+  "_why_crater": "sev3 crater/mesa visible from t = 0 (cr_prog = 1-(1-t/crater_time)^3 starts at 0; crater_start is [code]): the apparent crater completes as the fallback settles (~60-90 s, under the surge), so the rim/bowl stay at a few % under the dome (3 s: 10 % instead of 87 %).",
+  "crater_time": 90.0,
+
+  "_why_surge": "sev2 surge too big (visible ~3.4 km at 120 s, 5.7 km at 420 s; the visible edge is ~1.33x the nominal radius): dossier ~1 km at 40-60 s, ~2 km at 1.5-2 min, final ~4 km crosswind / 3.2 km upwind -> nominal 2.7 km.",
+  "surge_r": 2700.0,
+
+  "_why_near": "near view outside the surge (visible edge ~3.5 km at 420 s).",
+  "near_m": 4500.0,
+
+  "_why_ejecta": "sev3 no cream streamers (the streamer mode is [code], S14): the clods themselves are dark moist subsoil (dossier 'spiky bush of dark clods', S18 0.34,0.27,0.20; cream clods rendered as white CG shards), a few more and steeper (range v^2/g ~1.5 km at 120 m/s, dossier 1.7 km).",
+  "debris_count": 350,
+  "debris_size": 7.0,
+  "debris_cone": 40.0,
+  "debris_color": [0.40, 0.34, 0.27]
+}

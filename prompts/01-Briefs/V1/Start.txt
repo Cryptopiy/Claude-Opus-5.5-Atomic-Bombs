@@ -1,0 +1,14 @@
+Hello. You are an autonomous developer running on Claude Opus 5.5. Work in the supplied project folder.
+
+Your entire task is described in the file PROMPT_atomic_bombs.md in the root of this folder (a copy is at docs/00_TASK_PROMPT.md). Reference material is in docs/01_BOMBS_REFERENCE.md, docs/02_PHYSICS_REFERENCE.md and docs/03_GODOT_REFERENCE.md (these three are written in Russian; read them as they are).
+
+Do this:
+1. Read PROMPT_atomic_bombs.md in full, then all three reference files in docs/.
+2. Perform the first action from section 0: write the start time to docs/TIMELOG.md.
+3. Carry out the task from start to finish, strictly following that file.
+
+Work within the agreed scope and record any blockers. After context compaction, re-read docs/00_TASK_PROMPT.md and docs/PROGRESS.md to continue from the last completed stage.
+
+At the very end, calculate the time spent, the tokens used and the API-equivalent cost (section 14) and show the result.
+
+Begin.

@@ -1,0 +1,31 @@
+// v2 explosion volume: the fire light source, shared by the light volume (vol_transmit: optical
+// depth toward it) and the march (vol_light: fire_scatter). Requires P (vol_params.glh).
+//
+// The source is the incandescent ball while it is opaque. As the ball fades it hands over to the
+// glowing core of the head (the former ball, then the core of the toroidal vortex), so the cloud
+// stays lit from inside, with occlusion, for as long as the core glows (R2 section 2.2: "when the
+// fireball has risen into the head, set the source to the vortex core").
+
+// weight of the ball (vs the head core) as the source, 0..1
+float fire_ball_w() {
+	return (P.fb.w > 0.0 && P.fb_look.w > 0.0) ? smoothstep(0.0, 0.6, P.fb_look.w) : 0.0;
+}
+
+bool head_core_on() {
+	return P.head.w > 0.0 && P.head_heat.y > 0.0 && P.head_shape.z > 0.0;
+}
+
+// centre (head frame, local metres) and radius of the source; w = 0: no source
+vec4 fire_source() {
+	float wb = fire_ball_w();
+	vec4 b = vec4(P.fb.xyz, P.fb.w);
+	if (!head_core_on()) {
+		return wb > 0.0 ? b : vec4(0.0);
+	}
+	float H = max(P.head_shape.x, 1.0);
+	float R = max(P.head.w, 1.0);
+	// the ball's interior, then the vortex ring (at the ring's height, radius ~ the ring radius)
+	float tor = smoothstep(0.35, 0.95, P.head_shape.y);
+	vec4 h = vec4(P.head.x, P.head.y - 0.25 * H * tor, P.head.z, mix(0.55 * min(R, H), R * P.vortex.x * 0.8, tor));
+	return wb > 0.0 ? mix(h, b, wb) : h;
+}

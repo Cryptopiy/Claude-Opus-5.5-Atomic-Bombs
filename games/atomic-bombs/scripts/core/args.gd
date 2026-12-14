@@ -1,7 +1,6 @@
 class_name Args
 extends RefCounted
 ## Parses user command-line arguments (everything after `--`).
-## Example: -- --bomb 11 --dist 25 --tod dawn --humidity 0.7 --quality high --shots 0.1,1,5 --out C:/tmp/x --quit
 
 static var _cache: Dictionary = {}
 static var _parsed := false
@@ -26,6 +25,8 @@ static func get_all() -> Dictionary:
 			else:
 				_cache[key] = "true"
 		i += 1
+	if _cache.has("shot_batch"):
+		_cache["shots"] = ""
 	return _cache
 
 

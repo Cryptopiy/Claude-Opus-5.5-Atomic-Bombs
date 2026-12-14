@@ -1,0 +1,81 @@
+{
+  "_comment": "B61 Mod 12 (bomb 8, 0.3 kt, HOB 150 m) art overrides, cycle c1 review (docs/v2/review/c1/b08_b61_12/review.json, SYNTHESIS.md 3 b61_12). Fireball size/timing/temperature, rise curve tanh(t/73 s) and the 2.15 km top stay from bombs.json / BlastPhysics.",
+  "_why_skin": "0.5 s 'rotten orange': skin 1.0 gave ~0.4 coverage of thresholded dark patches (lunar maria) on the cooling ball; 0.4 leaves an even dull veil (synthesis 1)",
+  "skin": 0.4,
+  "_why_mottle_t2": "rapatronic mottling ends at 2.5 t2 (~60 ms), no cell pattern survives into the cooling ball (synthesis 1)",
+  "mottle_t2": 2.5,
+  "_why_fireball_noise": "smooth limb at 0.3-0.8 s: 0.06 let clumps detach beyond the limb (synthesis 1)",
+  "fireball_noise": 0.03,
+  "_why_head_appear_s": "the dark-brown head no longer bulges out of / blotches the still-glowing ball at 0.3-0.9 s (v1 render 0.8 s: black chunks in and outside the limb with [0.45,1.4]); it condenses as the ball fades (dossier: glow red by ~0.5 s, faded by ~1 s; fireball opacity 0.47/0.2/0.1/0 at 0.7/1.0/1.2/1.5 s)",
+  "head_appear_s": [
+    0.7,
+    1.6
+  ],
+  "_why_wind": "Wasp and Able photos: the cloud stands straight above its dust column at 1-2 min (calm desert morning); 1.8 m/s carried the cloud ~0.8 km sideways by 420 s. 0.6 m/s breeze",
+  "wind": [
+    0.35,
+    -0.5
+  ],
+  "_why_stem_color": "darker grey-brown dust column as in the Wasp photo (darker than the skirt and the sky); c1 [0.40,0.34,0.27] and v2 [0.33,0.29,0.25] still read as a pale beige pillar in the noon sun",
+  "stem_color": [
+    0.3,
+    0.26,
+    0.22
+  ],
+  "_why_stem_fade_s": "the column stays readable under the cap through the whitening (Wasp), gone by 5 min (review issue 3)",
+  "stem_fade_s": [
+    120.0,
+    300.0
+  ],
+  "_why_stem_top_flare": "rounded lumpy bolus at the column top (Wasp) instead of a thin tapering tip",
+  "stem_top_flare": 0.4,
+  "_why_head_color_late": "stabilised cloud read as a neutral white cumulus (185,184,183); dirty warm grey toward the dossier end colour #C9C4BC, warmer than the synthesis [0.62,0.58,0.53] because the blue sky ambient cools it",
+  "head_color_late": [
+    0.64,
+    0.58,
+    0.51
+  ],
+  "_why_cap_aspect_max": "Wasp cap is flattened (thickness/width ~0.5 incl. billows, teapot_wasp photo); c1 rendered ~0.65 with 0.5, v2 render ~0.64 with 0.42 (billows add ~0.2)",
+  "cap_aspect_max": 0.37,
+  "_why_cap_radius_m": "rendered cap ~1.1 km wide at 240 s against the dossier 0.9 km: billows add ~20 %; 400 m core radius (synthesis 2)",
+  "cap_radius_m": 400.0,
+  "_why_cap_half_m": "geometry, not a fudge: with the flatter cap (core half 0.37 x 400 = 148 m) the default half 430 m put the centre at 1.72 km and the visible top near 1.9 km; 200 m puts the centre at 1.95 km and the visible top (core + billows) at the dossier 2.15 km",
+  "cap_half_m": 200.0,
+  "_why_head_noise_amp": "smoother, less cauliflowered Wasp cap (the late cloud still read as a fair-weather cumulus at 0.45), fewer detached specks under the base",
+  "head_noise_amp": 0.38,
+  "_why_head_noise_scale": "bigger lobes: the cell size is (0.6H+0.12R) x this key (vol_fields head_density), so the review's 0.4 would shrink them; 0.7 gives the lumpy Able ball",
+  "head_noise_scale": 0.7,
+  "_why_torus": "0.5 did not show at 0.3 kt: toroidal roll-up, darker under-ring of the young cloud (synthesis 3)",
+  "torus": 0.8,
+  "_why_roll": "rolling lobes of the young cloud (synthesis 3)",
+  "roll": 1.0,
+  "_why_dark_base": "0.75 made the black fringe and near-black cores (cloud/sky ~0.25 vs Able ~0.6) (synthesis 3)",
+  "dark_base": 0.5,
+  "_why_erosion": "0.4 produced the black wisps and specks under the 2-60 s cloud (synthesis 3)",
+  "erosion": 0.15,
+  "_why_core": "dim ember at the base of the young cloud until ~2 s (Able colour photo: orange glow under the ball) (synthesis 3)",
+  "core_glow": 0.5,
+  "core_cool_s": 2.0,
+  "_why_wilson": "0.1 s 'fried egg': a faint, smooth near-spherical condensation dome without bands that clears from below (signature: 'a Wilson dome'; dry desert air, so faint: v1 render with 0.45 was an opaque white disc 2.3x the ball); 0.08 s life instead of 0.05 s so it is not already evaporating into cotton holes at 0.1 s (BlastPhysics gives 0.37 s for 0.3 kt)",
+  "wilson": 0.15,
+  "wilson_flatten": 0.95,
+  "wilson_thick": 0.06,
+  "wilson_discs": 0.0,
+  "wilson_clear": 1.0,
+  "wilson_dur_s": 0.08,
+  "_why_skirt_dust": "flat beige band across the frame at 0.3-6 s: lower skirt and a dust ring that thins faster (review issue 7); skirt radius 260 m (+40 m drift = 0.6 km wide late: Wasp's ~1 km skirt scaled by W^1/3); skirt_fade_s keeps a faint residual skirt at ground zero through 420 s (review issue 4d) - not yet visible: the skirt is ~9 m tall seen edge-on (needs the systemic skirt growth, S7/S4)",
+  "skirt_max_r": 260.0,
+  "skirt_height": 0.9,
+  "skirt_fade_s": [
+    200.0,
+    600.0
+  ],
+  "dust_wall_tau": 1.2,
+  "_why_frame_phase_s": "c1 stills: the last framing phase spanned 55-420 s (60 s cloud 8 % of the frame, 10 s ball tiny); split at 40 s and 150 s",
+  "frame_phase_s": [
+    0.74,
+    6.6,
+    40.0,
+    150.0
+  ]
+}

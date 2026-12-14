@@ -1,0 +1,59 @@
+{
+	"_about": "v2 tuning of B83 (1.2 Mt contact surface burst, noon), cycle c1 review docs/v2/review/c1/b15_b83/review.json + SYNTHESIS.md section 3. Merged over the bombs.json profile. Sizes/timings: research_values.json #15 key_timings (hemisphere R 1.25 km at ~9-10 s, lifts from ~10 s; top 7.5 km / cap 6 km at 60 s; ~15 km at 3 min; cap 20 km at 4 min; top 21 km, base 12 km, cap 35 km at 10 min) and Glasstone & Dolan 1977 table 2.12 (1 Mt cloud top ~3.2 km at 30 s, ~11.3 km at 2 min) scaled to 1.2 Mt.",
+
+	"_why_top_keys": "c1 sev3 '25 s fuel fire squatting on the skirt': the surface-burst tanh rise only starts at 0.8 t_fb_max and gives a 1.77 km centre at 25 s, so the head base sat on the dust. Measured/estimated cloud-top keyframes instead: ~2.3 km at 18 s, 3.2 km at 25 s (Glasstone 1 Mt: 3.2 km at 30 s; a contact burst lifts later but from a 1.25 km dome), 7.5 km at 60 s, 11.8 km at 2 min, 15 km at 3 min, 16.8 km at 4 min, 21 km at 10 min (research). The blend starts at 9 s, so the 0.1-9 s hemisphere is untouched.",
+	"top_keys": [[18, 2300], [25, 3200], [35, 4500], [60, 7500], [120, 11800], [180, 15000], [240, 16800], [420, 20300], [600, 21000]],
+
+	"_why_cap_d_keys": "c1 sev3: before the first key (60 s) the head grew as sqrt(t/60) to 3.9 km wide at 25 s while still on the ground. The torus keeps about the ball's width until it has lifted: 2.6 km at 12 s, 3 km at 25 s, 4.2 km at 40 s; 60/240/600 s unchanged (research 6 / 20 / 35 km).",
+	"cap_d_keys": [[12, 2600], [25, 3000], [40, 4200], [60, 6000], [240, 20000], [600, 35000]],
+
+	"_why_cap_aspect_keys": "c1 sev3/sev2: an oblate rolling torus (half-height ~0.55 of the radius, refs ca_bravo_toroid_glow_dark_stem, tp_met_fireball_rising_toroid) instead of a round cauliflower, so the lifted body clears the skirt by >1 km at 25 s; flatter mature lid (synthesis 600 s -> 0.25; research base 12 km / top 21 km).",
+	"cap_aspect_keys": [[0.5, 0.75], [10, 0.75], [25, 0.55], [60, 0.55], [240, 0.45], [600, 0.25]],
+
+	"_why_head_timing": "c1 sev3 (synthesis b83 #1): the brown head condenses around the ball 6-14 s (dark dusty fringe of the 9 s dome, dossier), and the vortex rolls up from ~2.5 s to ~12.6 s, so a torus (not a cauliflower) lifts from 10 s.",
+	"head_appear_s": [6.0, 14.0],
+	"torus_x0": 0.005,
+	"torus_dx": 0.02,
+
+	"_why_core": "c1 sev3/sev2: core_radius 0.6 spread the incandescence through the lower head as 'flame tongues'; a ring-shaped glow (0.35 of the half-height around the vortex core) reads as the red-orange torus. Megaton tori keep their glow 1-2 min (refs dsun_toroid_glowing_band, ca_romeo_toroid_dimming_night): core_cool_s 70 -> 150, core_glow 2.5 -> 3.5 (synthesis b83 #5).",
+	"core_radius": 0.35,
+	"core_glow": 3.5,
+	"core_cool_s": 150.0,
+
+	"_why_stem_timing": "c1 sev3: no dark column under the head. The soil stem starts at 3 s and its dust front climbs ~170 m/s, so a dark column stands under the lifted torus by 15-25 s (dossier: 'pulling up a thick dark-brown soil stem').",
+	"stem_delay": 3.0,
+	"stem_speed_rel": 1.8,
+
+	"_why_stem_shape": "c1 sev2: stem/cap 0.27-0.33 and a 13-14 km smooth bell at 240 s. Stem <= 0.2 of the cap radius, 1.7 km radius (dossier: soil stem 3-4 km wide), a short base flare (2.6 -> 1.6: ~5 km instead of 13 km) and a slight waist.",
+	"stem_cap_ratio": 0.2,
+	"stem_radius_m": 1700.0,
+	"stem_flare": 1.6,
+	"stem_waist": 0.4,
+
+	"_why_colors": "c1 sev2: the mature cloud was dark-brown plush (lit top darker than the sky, stem blue-grey). Dossier colours: red-brown at 60 s, brown-grey at 4 min, dirty grey-brown at 10 min: whitening from 20 s over ~330 s (col_mix 0.12 at 60 s, 0.67 at 240 s, 1 at 420 s) toward a grey-tan late albedo; a warmer, slightly lighter soil stem. r1: with the dark early albedo (0.20/0.12/0.08) the lifted 25-60 s torus read neutral grey through 55 km of haze, so a lighter red-brown early colour (dossier: red-brown torus, red-brown cap at 60 s).",
+	"head_color_early": [0.28, 0.15, 0.09],
+	"head_color_late": [0.55, 0.47, 0.38],
+	"whiten_start_s": 20.0,
+	"whiten_time": 0.65,
+	"stem_color": [0.22, 0.16, 0.11],
+
+	"_why_cap_billows": "c1 sev2 'hamburger bun': evenly sized popcorn billows and small puffs detached above the cap. Larger cells (0.55 -> 0.7) and less displacement (0.42 -> 0.34), so fewer, bigger lobes carry the silhouette; crisper lobes (billow_sharp 1.0 -> 1.4, r6: better-defined billows at 120-420 s and a clearer glowing band under the 25-60 s torus). The rim overhang and big-lobe octave weights are shader work (S8).",
+	"head_noise_amp": 0.34,
+	"head_noise_scale": 0.7,
+	"billow_sharp": 1.4,
+
+	"_why_fb_temp_keys": "c1 sev3 ball colour (synthesis b83 #2): BlastPhysics curve up to the 0.94 s second maximum (8000 K; the early keys reproduce the shock/minimum curve, since log keys scale by sqrt(t/t0) before the first key), 3500 K just after the minimum, then a faster cooling than the default: ~4300 K at 4 s, yellow-orange ~2750 K at 9 s (dossier), red-brown 2250 K at 12 s, 1750 K at 20 s.",
+	"fb_temp_keys": [[0.0005, 60000], [0.003, 21700], [0.02, 6570], [0.06, 3300], [0.1, 3500], [0.3, 6200], [0.944, 8000], [2.0, 6000], [4.0, 4300], [6.0, 3400], [9.0, 2750], [12.0, 2250], [20.0, 1750]],
+
+	"_why_fireball_texture": "c1 sev3 cotton limb (wisps 30-60 px beyond the edge at 0.1 s, refs mike_dome_horizon_early, lf_hbomb_hemisphere_horizon: hard smooth dome edge): limb displacement 0.14 -> 0.05 with larger cells (10 -> 4). Rapatronic mottling kept to ~9 s (mottle_t2 2.5 -> 10) and a heavier debris skin (1.0 -> 1.5: Nectar's dark debris-laden top).",
+	"fireball_noise": 0.05,
+	"fireball_noise_scale": 4.0,
+	"mottle_t2": 10.0,
+	"skin": 1.5,
+
+	"_why_skirt_fade": "r1: the dust skirt was gone by ~150 s and the stem stood on a clean plain at 120-240 s (refs ts_mushroom_long_stem_skirt, uk_tower_cloud_wide_dust_skirt: a lumpy dust skirt at the stem base for minutes; dossier: debris rains back). Fade 60-240 s -> 120-480 s.",
+	"skirt_fade_s": [120.0, 480.0],
+
+	"_why_frame_phase_s": "c1: the 0.1-25 s shots shared one frame fitted to the 25 s cloud, and 60 s was a small cap in a frame fitted to 120 s. Own binocular frames for the hemisphere (<12 s), the lift-off (12-40 s), 60 s, 120 s and the mature cloud (>=200 s).",
+	"frame_phase_s": [12.0, 40.0, 90.0, 200.0]
+}

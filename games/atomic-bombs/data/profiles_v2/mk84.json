@@ -1,0 +1,56 @@
+{
+  "_comment": "Mk 84 (bomb #2) v2 art overrides, merged over data/bombs.json profile. Sizes/timings stay on the research dossier (data/research_values.json key_timings); only art keys here. Verified in docs/v2/tmp/tune/mk84 a1-a6 (zoom noon, near noon 1050 m, zoom night).",
+  "_why_fireball": "c1 sev 3: noon ball was matte salmon cotton at sky level. SYNTHESIS s3 #1: emission 260 -> 650, finer boiling cells (noise_scale 3.0, noise 0.85); 2900 K peak kept. Measured: noon 0.15 s ball mean (233,179,123) vs c1 (217,162,105), still a flat plateau (lum std 10) because only the 0.78 T rim shell is seen and lum/(1+lum*exp/6) + AgX flatten it (S2a/f) and there is no HE flash dip (S6); night 0.15 s now a yellow-white core with an orange limb (std 26 vs 15).",
+  "emission": 650.0,
+  "fireball_noise": 0.85,
+  "fireball_noise_scale": 3.0,
+  "_why_tint": "dossier: 'hard white-yellow flash 0-15 ms, then a bright boiling orange ball'. HE temperature is not keyable (fb_temp_keys is nuclear-only), so a short yellow-white tint stands in for the hotter detonation products and is gone by 0.1 s (a 0.35 s tint washed the whole 0.1-0.25 s ball to cream).",
+  "fireball_tint": [
+    1.0,
+    0.95,
+    0.7,
+    0.8
+  ],
+  "tint_time": 0.1,
+  "_why_flame_time": "dossier: flame gone by ~1.0 s (1.2 s left flame to 1.26 s); with 0.9 the ball cools from 0.32 s and the skin forms earlier. A soot cap ON TOP of the bright ball at 0.1-0.3 s needs height-driven soot (S2c code); at 0.4 s soot now rises on both sides of a saturated orange flame.",
+  "fb_duration_s": 0.9,
+  "_why_soot_cap": "dossier: black cauliflower soot cap forming at 0.1-0.5 s (USMC 2007a). The head cannot start before the measured crown (col_top_keys 0.3 s), so it condenses faster (cap_appear 0.35 -> 0.2 s).",
+  "cap_appear": 0.2,
+  "_why_crown": "c1 sev 2 / S14 per-bomb part (SYNTHESIS #6 jet_amount 0.5 -> 0.9): distinct radial soil jets of different heights on the crown flanks (axis top drops to ~0.67 of the jets), smoothing into a dust column after 1.5-4 s when the ejecta has fallen back. The pale vertical axis spikes at 0.5-2 s remain until the S14 jet lookup / axis fix lands.",
+  "jet_amount": 0.85,
+  "jet_fade_s": [
+    1.5,
+    4.0
+  ],
+  "_why_column": "c1 sev 3 per-bomb part (SYNTHESIS #2 col_fade 1.3 -> 2.0 + col_veil [code]). Without col_veil any fade by 4 s leaves a floating ball. The black-brown column (dossier 'black-brown column', was neutral black) stays full to 9 s and thins to 0 by 18 s; zoom 3.5-10 s is now one dirty thermal standing on its column and skirt, at 15 s a brown dust base sits under the cloud with a ~10 m gap (col_veil [2,45,0.35] must take over from there). col_spread widens it as it thins.",
+  "col_fade": 9.0,
+  "col_spread": 0.6,
+  "stem_color": [
+    0.12,
+    0.1,
+    0.08
+  ],
+  "_why_skirt": "continuity: the cloud should stand on its dust base (moab_cloud_mature, 2007b). A taller billowing tan skirt (surge_h1 10 -> 18 m) under the rising thermal; radius/timing (60 m, tau 2 s) unchanged.",
+  "surge_h1": 18.0,
+  "_why_shape": "dossier: 'a lumpy dirty thermal (no mushroom)'; 2007b ~1.5:1 wide:tall. cap_aspect 0.5 -> 0.65 makes a taller thermal whose base reaches the column (near 10 s with 0.5: the cloud floated above a squat column puff).",
+  "cap_aspect": 0.65,
+  "_why_rise": "c1 sev 1: top 1.2-1.4x too high at 4-15 s (sqrt rise front-loaded from 1.5 s). top_keys does not apply to column kinds, so growth starts later (col_rise 1.5 -> 2.5) with less amplitude (cap_rise 487 -> 400, fitted on 4 zoom renders against the 47.4 m tower). Final measured tops: 103 m @5 s, ~124 @8, 142 @10, 167 @15, 240 @30, ~300 @60 (translucent fringe) vs dossier 100 / 230 / 330; model gives ~435 @120 (dossier 440).",
+  "col_rise": 2.5,
+  "cap_rise": 400.0,
+  "_why_late_cloud": "c1 sev 2: cream fair-weather cumulus at 30-60 s. SYNTHESIS #4: greyer tan late colour reached later (whiten 40 -> 70 s: 15 s near-black, 30 s dark grey-brown with tan sunlit edges, 60 s grey-tan), thinning from 33 s (optical depth ~1.7 at 60 s: a translucent ragged smear; the 0.05 floor keeps a haze to 2 min; cap_fade 20 would erase the 60 s cloud the dossier measures at 330 m), ragged fringe (erosion 0.7), bigger lumps (head_noise_scale 0.7).",
+  "head_color_late": [
+    0.28,
+    0.245,
+    0.2
+  ],
+  "whiten_s": 70.0,
+  "cap_fade": 33.0,
+  "erosion": 0.7,
+  "head_noise_scale": 0.7,
+  "_why_dust": "SYNTHESIS #7: lifted-dust ring 5 -> 7 m (raggedness is S7 code).",
+  "dust_wall_h_max": 7.0,
+  "_why_fragments": "c1 sev 2 per-bomb part: the fragment fan was nearly absent; dossier 'dense to 250 m, sparse to 500 m' (pow 1.5 radius distribution: ~50 % inside 170 m, 80 % inside 330 m), life 2-3 s. Sprite shape (round rim) is shared code.",
+  "frag_puffs": 400,
+  "frag_puff_r": 450.0,
+  "frag_puff_life": 2.5
+}

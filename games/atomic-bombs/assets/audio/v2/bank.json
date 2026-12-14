@@ -1,0 +1,1703 @@
+{
+ "rate": 48000,
+ "pre_roll_s": 0.05,
+ "assets": {
+  "body/thump": {
+   "path": "res://assets/audio/v2/body/thump.ogg",
+   "dur_s": 2.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.26,
+   "m_mean": -42.39,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:01_bunker_thump",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "body/heart_a": {
+   "path": "res://assets/audio/v2/body/heart_a.ogg",
+   "dur_s": 0.86,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -16.95,
+   "m_mean": -27.29,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:22_heartbeat_inner",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "body/heart_b": {
+   "path": "res://assets/audio/v2/body/heart_b.ogg",
+   "dur_s": 0.86,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.55,
+   "m_mean": -26.48,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:22_heartbeat_inner",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "body/breath_in": {
+   "path": "res://assets/audio/v2/body/breath_in.ogg",
+   "dur_s": 1.7,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -14.65,
+   "m_mean": -17.06,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:71",
+     "file": "sonniss/Articulated Sounds - Human Male Breathe/HUMAN BREATH Male_Mouth Inhale and Exhale Like Got Frightened Intermittent _C.wav",
+     "author": "Articulated Sounds - Human Male Breathe",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part1of14.zip"
+    },
+    {
+     "src": "el:23_breath_held",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "body/breath_out": {
+   "path": "res://assets/audio/v2/body/breath_out.ogg",
+   "dur_s": 3.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -12.4,
+   "m_mean": -17.31,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:23_breath_held",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:72",
+     "file": "sonniss/Articulated Sounds - Human Male Breathe/HUMAN BREATH Male_Deep Mouth Inhale and Powerful Strong Exhale with Acceleration_A.wav",
+     "author": "Articulated Sounds - Human Male Breathe",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part1of14.zip"
+    }
+   ]
+  },
+  "body/seis_jolt": {
+   "path": "res://assets/audio/v2/body/seis_jolt.ogg",
+   "dur_s": 1.45,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -14.25,
+   "m_mean": -26.74,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "bunker/rattle_seis": {
+   "path": "res://assets/audio/v2/bunker/rattle_seis.ogg",
+   "dur_s": 5.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -12.74,
+   "m_mean": -17.59,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:07_ground_rattle",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:0",
+     "file": "sonniss/The Soundcatcher - Seismic Activities/Cabinet_Metal_Rumble_Rattle_Shake_Vibrate_Debris_Dpa4060_Seismic_Activities_21.Wav",
+     "author": "The Soundcatcher - Seismic Activities",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle8of9.zip"
+    }
+   ]
+  },
+  "bunker/dust": {
+   "path": "res://assets/audio/v2/bunker/dust.ogg",
+   "dur_s": 5.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -22.57,
+   "m_mean": -30.96,
+   "peak_dbfs": -1.6,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:94",
+     "file": "freesound/326304_Wagna_sandfall5.wav.mp3",
+     "author": "Wagna",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Wagna/sounds/326304/"
+    },
+    {
+     "src": "m:15",
+     "file": "sonniss/Justsoundeffects - Stones and Debris/DIRTCrsh_Stone Sand Trickle Reverberant 01_JSE_SD.wav",
+     "author": "Justsoundeffects - Stones and Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle3of14.zip"
+    }
+   ],
+   "note": "grit/pebble trickle, 300 Hz - 6 kHz, own grain synthesis"
+  },
+  "bunker/creak": {
+   "path": "res://assets/audio/v2/bunker/creak.ogg",
+   "dur_s": 4.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -20.67,
+   "m_mean": -26.94,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:09_concrete_creak",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "bunker/door_ring": {
+   "path": "res://assets/audio/v2/bunker/door_ring.ogg",
+   "dur_s": 4.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.59,
+   "m_mean": -44.81,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:02_bunker_door_ring",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:85",
+     "file": "freesound/669686_vestibule-door_blast_door_knocking_and_banging.wav.mp3",
+     "author": "vestibule-door",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/vestibule-door/sounds/669686/"
+    },
+    {
+     "src": "m:43",
+     "file": "sonniss/Alex Lane - Resonant Rusty Door/ResonantRustyDoor_impact_hard_11.wav",
+     "author": "Alex Lane - Resonant Rusty Door",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part1of14.zip"
+    }
+   ]
+  },
+  "bunker/door_groan": {
+   "path": "res://assets/audio/v2/bunker/door_groan.ogg",
+   "dur_s": 3.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.09,
+   "m_mean": -12.33,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:03_door_groan_back",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:37",
+     "file": "sonniss/Alexander Kopeikin - Black Metal/metal, heavy creaks, shipwreck, submarine deformation under pressure 07.wav",
+     "author": "Alexander Kopeikin - Black Metal",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202016-%20Game%20Audio%20Bundle%20Part%201of6.zip"
+    }
+   ]
+  },
+  "bunker/debris_roof": {
+   "path": "res://assets/audio/v2/bunker/debris_roof.ogg",
+   "dur_s": 3.85,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -22.27,
+   "m_mean": -35.8,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:05_debris_on_roof",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:21",
+     "file": "sonniss/Matt Script - You Me & Debris/impact_gritty_grit_sandy_dirt_dig_shovel_shingle_roof_02.wav",
+     "author": "Matt Script - You Me & Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202019%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    }
+   ]
+  },
+  "bunker/lamp": {
+   "path": "res://assets/audio/v2/bunker/lamp.ogg",
+   "dur_s": 3.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -5.22,
+   "m_mean": -7.35,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: 120 Hz buzz, flicker, relay ticks (review c2)"
+  },
+  "bunker/glass_crack": {
+   "path": "res://assets/audio/v2/bunker/glass_crack.ogg",
+   "dur_s": 1.553,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.26,
+   "m_mean": -35.04,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:7",
+     "file": "sonniss/Chris Skyes - Shards Broken Glass/Window,Small,Crack,Medium Impact,Bright.wav",
+     "author": "Chris Skyes - Shards Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%202of9.zip"
+    },
+    {
+     "src": "el:16_glass_wave_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "bunker/glass_shatter": {
+   "path": "res://assets/audio/v2/bunker/glass_shatter.ogg",
+   "dur_s": 3.1,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.44,
+   "m_mean": -44.12,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:13",
+     "file": "sonniss/BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_002.wav",
+     "author": "BluezoneCorp - Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle2of14.zip"
+    },
+    {
+     "src": "m:6",
+     "file": "sonniss/Chris Skyes - Shards Broken Glass/Window,Small,Break,Medium Impact,Large Amount of Clinking Pieces.wav",
+     "author": "Chris Skyes - Shards Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%202of9.zip"
+    },
+    {
+     "src": "el:16_glass_wave_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "bunker/geiger": {
+   "path": "res://assets/audio/v2/bunker/geiger.ogg",
+   "dur_s": 10.0,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -36.93,
+   "m_mean": -40.78,
+   "peak_dbfs": -16.49,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:79",
+     "file": "freesound/674113_Sanderboah_Geiger_counter_dry_.mp3",
+     "author": "Sanderboah",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Sanderboah/sounds/674113/"
+    }
+   ]
+  },
+  "world/precursor_loop": {
+   "path": "res://assets/audio/v2/world/precursor_loop.ogg",
+   "dur_s": 10.0,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -15.62,
+   "m_mean": -18.7,
+   "peak_dbfs": -2.22,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:08_seismic_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "ElevenLabs + own brown noise"
+  },
+  "world/reverse_wind": {
+   "path": "res://assets/audio/v2/world/reverse_wind.ogg",
+   "dur_s": 4.55,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.56,
+   "m_mean": -20.14,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:10_reverse_wind",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "amb/wind_day": {
+   "path": "res://assets/audio/v2/amb/wind_day.ogg",
+   "dur_s": 61.3,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -13.34,
+   "m_mean": -15.33,
+   "peak_dbfs": -2.57,
+   "channels": 2,
+   "rate": 32000,
+   "sources": [
+    {
+     "src": "m:59",
+     "file": "sonniss/Soundrangers - Wind/wind_desert_01_60_loop.wav",
+     "author": "Soundrangers - Wind",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202018%20-%20Game%20Audio%20Bundle%20Part%205of8.zip"
+    },
+    {
+     "src": "el:11_afterwind",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "re-sequenced 61.3 s loop (review c2)"
+  },
+  "amb/insects_night": {
+   "path": "res://assets/audio/v2/amb/insects_night.ogg",
+   "dur_s": 62.9,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -9.19,
+   "m_mean": -11.53,
+   "peak_dbfs": -2.66,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:63",
+     "file": "sonniss/Discover Oregon - Wilderness Crickets/Crickets 17 - Crickets Interlude.wav",
+     "author": "Discover Oregon - Wilderness Crickets",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202018%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    },
+    {
+     "src": "m:59",
+     "file": "sonniss/Soundrangers - Wind/wind_desert_01_60_loop.wav",
+     "author": "Soundrangers - Wind",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202018%20-%20Game%20Audio%20Bundle%20Part%205of8.zip"
+    },
+    {
+     "src": "el:11_afterwind",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "re-sequenced 62.9 s loop (review c2)"
+  },
+  "amb/machinery_far": {
+   "path": "res://assets/audio/v2/amb/machinery_far.ogg",
+   "dur_s": 64.3,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -14.04,
+   "m_mean": -16.56,
+   "peak_dbfs": -2.72,
+   "channels": 2,
+   "rate": 24000,
+   "sources": [
+    {
+     "src": "m:66",
+     "file": "sonniss/BlueZone - Dark Mesa Industrial Ambiences and SFX/Bluezone_BC0239_background_industrial_ambience_027.wav",
+     "author": "BlueZone - Dark Mesa Industrial Ambiences and SFX",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202019%20-%20Game%20Audio%20Bundle%20Part%201of8.zip"
+    },
+    {
+     "src": "el:08_seismic_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "re-sequenced 64.3 s loop (review c2)"
+  },
+  "amb/afterwind": {
+   "path": "res://assets/audio/v2/amb/afterwind.ogg",
+   "dur_s": 63.7,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -13.55,
+   "m_mean": -18.0,
+   "peak_dbfs": -2.6,
+   "channels": 2,
+   "rate": 24000,
+   "sources": [
+    {
+     "src": "el:11_afterwind",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:60",
+     "file": "sonniss/Olivier Girardot - Natural Disasters/Desert Soundscape - Wind - Loop.wav",
+     "author": "Olivier Girardot - Natural Disasters",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202019%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    }
+   ],
+   "note": "re-sequenced 63.7 s loop (review c2)"
+  },
+  "amb/fires_far": {
+   "path": "res://assets/audio/v2/amb/fires_far.ogg",
+   "dur_s": 65.9,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -10.38,
+   "m_mean": -18.06,
+   "peak_dbfs": -0.5,
+   "channels": 2,
+   "rate": 32000,
+   "sources": [
+    {
+     "src": "el:12_distant_fires",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:57",
+     "file": "sonniss/Pole Position - The Burning House Library/Burning_House_t2_Fire_high_intensity_with_sizzling_and_some_debris_RE50_1.wav",
+     "author": "Pole Position - The Burning House Library",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202018%20-%20Game%20Audio%20Bundle%20Part%205of8.zip"
+    }
+   ],
+   "note": "re-sequenced 65.9 s loop (review c2)"
+  },
+  "range/glass_a": {
+   "path": "res://assets/audio/v2/range/glass_a.ogg",
+   "dur_s": 2.775,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -7.33,
+   "m_mean": -19.48,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:11",
+     "file": "sonniss/Soundopolis - Glass Smash Full/Glass_Break_Pane_702T_Fienup_005.wav",
+     "author": "Soundopolis - Glass Smash Full",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%20-%20Game%20Audio%20Bundle%204of5.zip"
+    },
+    {
+     "src": "m:12",
+     "file": "sonniss/BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_falling_debris_004.wav",
+     "author": "BluezoneCorp - Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle2of14.zip"
+    }
+   ]
+  },
+  "range/glass_b": {
+   "path": "res://assets/audio/v2/range/glass_b.ogg",
+   "dur_s": 2.6,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -8.12,
+   "m_mean": -34.78,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:8",
+     "file": "sonniss/Chris Skyes - Shards Broken Glass/Glass,Shards,Smash,Medium Impact,Lots of Large Shards.wav",
+     "author": "Chris Skyes - Shards Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%202of9.zip"
+    },
+    {
+     "src": "m:6",
+     "file": "sonniss/Chris Skyes - Shards Broken Glass/Window,Small,Break,Medium Impact,Large Amount of Clinking Pieces.wav",
+     "author": "Chris Skyes - Shards Broken Glass",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%202of9.zip"
+    },
+    {
+     "src": "m:10",
+     "file": "sonniss/Double Trouble Audio - Shards/SHARDS [LD Mono] 16 - Drop, Glass, Small Shards.wav",
+     "author": "Double Trouble Audio - Shards",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%203of9.zip"
+    }
+   ]
+  },
+  "range/glass_cascade": {
+   "path": "res://assets/audio/v2/range/glass_cascade.ogg",
+   "dur_s": 4.975,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.42,
+   "m_mean": -43.27,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:16_glass_wave_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:9",
+     "file": "sonniss/Double Trouble Audio - Shards/SHARDS [LD Mono] 24 - Trickle, Glass, Metal, Debree.wav",
+     "author": "Double Trouble Audio - Shards",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202017%20-%20Game%20Audio%20Bundle%20Part%203of9.zip"
+    }
+   ]
+  },
+  "range/wood_a": {
+   "path": "res://assets/audio/v2/range/wood_a.ogg",
+   "dur_s": 4.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -18.23,
+   "m_mean": -38.29,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:17_wood_house_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "range/wood_b": {
+   "path": "res://assets/audio/v2/range/wood_b.ogg",
+   "dur_s": 2.405,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.9,
+   "m_mean": -24.4,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:30",
+     "file": "sonniss/DavidDumais - Explosion SFX Pack/WOODCrsh_Designed Wood Crash And Debris 13_DDUMAIS_NONE.wav",
+     "author": "DavidDumais - Explosion SFX Pack",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle1of9.zip"
+    },
+    {
+     "src": "m:33",
+     "file": "sonniss/Matt Script - You Me & Debris/impact_wood_debris_fall_hit_02.wav",
+     "author": "Matt Script - You Me & Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202019%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    },
+    {
+     "src": "m:31",
+     "file": "sonniss/InMotionAudio - Wood/WOODBrk_Snap09_InMotionAudio_Wood.wav",
+     "author": "InMotionAudio - Wood",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle2of9.zip"
+    }
+   ]
+  },
+  "range/masonry_a": {
+   "path": "res://assets/audio/v2/range/masonry_a.ogg",
+   "dur_s": 5.45,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.87,
+   "m_mean": -30.25,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:18_masonry_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "range/masonry_b": {
+   "path": "res://assets/audio/v2/range/masonry_b.ogg",
+   "dur_s": 5.834,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.33,
+   "m_mean": -30.16,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:16",
+     "file": "sonniss/PMSFX - Shattering Bricks/PM_SB_DESIGNED_IMPACT_116 Impact brick rock dirt gravel designed multi LFE.wav",
+     "author": "PMSFX - Shattering Bricks",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part5of14.zip"
+    },
+    {
+     "src": "m:24",
+     "file": "sonniss/Alexander Kopeikin - Rocks/rock tumble down debris long 06.wav",
+     "author": "Alexander Kopeikin - Rocks",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202016-%20Game%20Audio%20Bundle%20Part%201of6.zip"
+    }
+   ]
+  },
+  "range/metal_heavy": {
+   "path": "res://assets/audio/v2/range/metal_heavy.ogg",
+   "dur_s": 5.442,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.12,
+   "m_mean": -24.73,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:38",
+     "file": "sonniss/Alexander Kopeikin - Black Metal/dry rusty metal impact with collapse 08.wav",
+     "author": "Alexander Kopeikin - Black Metal",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202016-%20Game%20Audio%20Bundle%20Part%201of6.zip"
+    },
+    {
+     "src": "m:41",
+     "file": "sonniss/Bluezone Corporation - Metal Debris/Bluezone_BC0236_metal_debris_055.wav",
+     "author": "Bluezone Corporation - Metal Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202018%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    }
+   ]
+  },
+  "range/metal_light": {
+   "path": "res://assets/audio/v2/range/metal_light.ogg",
+   "dur_s": 4.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -9.41,
+   "m_mean": -12.26,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:21_vehicle_tumble",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:42",
+     "file": "sonniss/Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
+     "author": "Mechanical Wave - Torturing Metal",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle2of9.zip"
+    }
+   ]
+  },
+  "range/metal_groan": {
+   "path": "res://assets/audio/v2/range/metal_groan.ogg",
+   "dur_s": 5.45,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -6.83,
+   "m_mean": -14.71,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:20_tower_groan",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:36",
+     "file": "sonniss/Alexander Kopeikin - Black Metal/heavy sheet metal low groan 13.wav",
+     "author": "Alexander Kopeikin - Black Metal",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202016-%20Game%20Audio%20Bundle%20Part%201of6.zip"
+    }
+   ]
+  },
+  "range/tree_a": {
+   "path": "res://assets/audio/v2/range/tree_a.ogg",
+   "dur_s": 2.192,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.17,
+   "m_mean": -29.55,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:19_tree_snap",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "range/tree_b": {
+   "path": "res://assets/audio/v2/range/tree_b.ogg",
+   "dur_s": 3.555,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.62,
+   "m_mean": -24.47,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:34",
+     "file": "sonniss/Mechanical Wave - Lumberjack/WOODBrk_Tree Crack and Fall-13_MWSFX_TJ.wav",
+     "author": "Mechanical Wave - Lumberjack",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle2of9.zip"
+    },
+    {
+     "src": "el:19_tree_snap",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "range/wire": {
+   "path": "res://assets/audio/v2/range/wire.ogg",
+   "dur_s": 1.524,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.76,
+   "m_mean": -33.83,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:14_wire_snap",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:91",
+     "file": "freesound/138098_escortmarius_tangcomplete.wav.mp3",
+     "author": "escortmarius",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/escortmarius/sounds/138098/"
+    }
+   ]
+  },
+  "range/powerline": {
+   "path": "res://assets/audio/v2/range/powerline.ogg",
+   "dur_s": 2.95,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -24.6,
+   "m_mean": -27.47,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:15_powerline_snap",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:89",
+     "file": "freesound/169942_felix.blume_Electricity_going_trough_a_post_in_the_desert.mp3",
+     "author": "felix.blume",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/felix.blume/sounds/169942/"
+    }
+   ]
+  },
+  "range/tank": {
+   "path": "res://assets/audio/v2/range/tank.ogg",
+   "dur_s": 4.308,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.7,
+   "m_mean": -29.52,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:13_fuel_tank_rupture",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:55",
+     "file": "sonniss/Bluezone - Tank - Explosion Sound Effects/Bluezone_BC0271_explosion_outdoors_large_005.wav",
+     "author": "Bluezone - Tank - Explosion Sound Effects",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part2of14.zip"
+    },
+    {
+     "src": "m:54",
+     "file": "sonniss/Justsoundeffects - Industrial Robot/MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav",
+     "author": "Justsoundeffects - Industrial Robot",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle3of14.zip"
+    }
+   ]
+  },
+  "range/fire_ignite": {
+   "path": "res://assets/audio/v2/range/fire_ignite.ogg",
+   "dur_s": 4.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.9,
+   "m_mean": -19.59,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:58",
+     "file": "sonniss/Epic Stock Media - Synthesized Nature Loops and Sounds/FIREBurn_Loop Elements Fire Crackling Crunchy Flame Burn 03_ESM_SNLS.wav",
+     "author": "Epic Stock Media - Synthesized Nature Loops and Sounds",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2026-GameAudioBundle2of5.zip"
+    }
+   ]
+  },
+  "ears/tinnitus": {
+   "path": "res://assets/audio/v2/ears/tinnitus.ogg",
+   "dur_s": 4.0,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -11.46,
+   "m_mean": -12.06,
+   "peak_dbfs": -6.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "bunker/dust_b": {
+   "path": "res://assets/audio/v2/bunker/dust_b.ogg",
+   "dur_s": 5.65,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -22.67,
+   "m_mean": -29.9,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:15",
+     "file": "sonniss/Justsoundeffects - Stones and Debris/DIRTCrsh_Stone Sand Trickle Reverberant 01_JSE_SD.wav",
+     "author": "Justsoundeffects - Stones and Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle3of14.zip"
+    },
+    {
+     "src": "el:04_dust_trickle",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "grit/pebble trickle, 300 Hz - 6 kHz, own grain synthesis"
+  },
+  "bunker/dust_c": {
+   "path": "res://assets/audio/v2/bunker/dust_c.ogg",
+   "dur_s": 6.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -18.15,
+   "m_mean": -28.75,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:04_dust_trickle",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:94",
+     "file": "freesound/326304_Wagna_sandfall5.wav.mp3",
+     "author": "Wagna",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Wagna/sounds/326304/"
+    }
+   ],
+   "note": "grit/pebble trickle, 300 Hz - 6 kHz, own grain synthesis"
+  },
+  "bunker/patter": {
+   "path": "res://assets/audio/v2/bunker/patter.ogg",
+   "dur_s": 3.45,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -20.78,
+   "m_mean": -28.16,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:21",
+     "file": "sonniss/Matt Script - You Me & Debris/impact_gritty_grit_sandy_dirt_dig_shovel_shingle_roof_02.wav",
+     "author": "Matt Script - You Me & Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202019%20-%20Game%20Audio%20Bundle%20Part%202of8.zip"
+    }
+   ],
+   "note": "own grain synthesis + Sonniss grit (composite)"
+  },
+  "bunker/door_rattle": {
+   "path": "res://assets/audio/v2/bunker/door_rattle.ogg",
+   "dur_s": 2.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.48,
+   "m_mean": -14.41,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:45",
+     "file": "sonniss/Alex Lane - Resonant Rusty Door/ResonantRustyDoor_ronk_medium_08.wav",
+     "author": "Alex Lane - Resonant Rusty Door",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part1of14.zip"
+    },
+    {
+     "src": "m:85",
+     "file": "freesound/669686_vestibule-door_blast_door_knocking_and_banging.wav.mp3",
+     "author": "vestibule-door",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/vestibule-door/sounds/669686/"
+    }
+   ],
+   "note": "Sonniss + CC0 door hits, own metal ticks (composite)"
+  },
+  "bunker/chain": {
+   "path": "res://assets/audio/v2/bunker/chain.ogg",
+   "dur_s": 2.85,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -12.7,
+   "m_mean": -20.2,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:0",
+     "file": "sonniss/The Soundcatcher - Seismic Activities/Cabinet_Metal_Rumble_Rattle_Shake_Vibrate_Debris_Dpa4060_Seismic_Activities_21.Wav",
+     "author": "The Soundcatcher - Seismic Activities",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle8of9.zip"
+    }
+   ],
+   "note": "own metal-tick synthesis + Sonniss cabinet rattle (composite)"
+  },
+  "bunker/tick_a": {
+   "path": "res://assets/audio/v2/bunker/tick_a.ogg",
+   "dur_s": 0.95,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -25.65,
+   "m_mean": -33.1,
+   "peak_dbfs": -3.17,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "bunker/tick_b": {
+   "path": "res://assets/audio/v2/bunker/tick_b.ogg",
+   "dur_s": 0.95,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -24.11,
+   "m_mean": -32.61,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "body/breath_soft": {
+   "path": "res://assets/audio/v2/body/breath_soft.ogg",
+   "dur_s": 1.55,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.3,
+   "m_mean": -11.67,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:23_breath_held",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ]
+  },
+  "body/jolt_hb": {
+   "path": "res://assets/audio/v2/body/jolt_hb.ogg",
+   "dur_s": 1.45,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -9.59,
+   "m_mean": -19.7,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "world/wait_rumble": {
+   "path": "res://assets/audio/v2/world/wait_rumble.ogg",
+   "dur_s": 67.1,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -15.56,
+   "m_mean": -17.37,
+   "peak_dbfs": -0.5,
+   "channels": 2,
+   "rate": 24000,
+   "sources": [
+    {
+     "src": "el:08_seismic_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    }
+   ],
+   "note": "ElevenLabs (re-sequenced) + own brown noise, groan and harmonic bass, 67.1 s (review c2)"
+  },
+  "world/nwave_s": {
+   "path": "res://assets/audio/v2/world/nwave_s.ogg",
+   "dur_s": 0.46,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -24.05,
+   "m_mean": -24.05,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "world/nwave_m": {
+   "path": "res://assets/audio/v2/world/nwave_m.ogg",
+   "dur_s": 0.78,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -25.28,
+   "m_mean": -112.76,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "world/nwave_l": {
+   "path": "res://assets/audio/v2/world/nwave_l.ogg",
+   "dur_s": 1.74,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -24.16,
+   "m_mean": -200.69,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "world/nwave_xl": {
+   "path": "res://assets/audio/v2/world/nwave_xl.ogg",
+   "dur_s": 4.46,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -24.18,
+   "m_mean": -200.69,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "world/siren_far": {
+   "path": "res://assets/audio/v2/world/siren_far.ogg",
+   "dur_s": 15.55,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.96,
+   "m_mean": -15.98,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis, canyon response"
+  },
+  "world/collapse_far": {
+   "path": "res://assets/audio/v2/world/collapse_far.ogg",
+   "dur_s": 5.9,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -11.22,
+   "m_mean": -21.61,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "el:18_masonry_far",
+     "licence": "ElevenLabs generation (project owner's account), docs/ELEVENLABS_PROMPTS.md"
+    },
+    {
+     "src": "m:14",
+     "file": "sonniss/Justsoundeffects - Stones and Debris/DESTRClpse_Massive Wall Collapsing_JSE_SD.wav",
+     "author": "Justsoundeffects - Stones and Debris",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle3of14.zip"
+    }
+   ]
+  },
+  "world/settle_far": {
+   "path": "res://assets/audio/v2/world/settle_far.ogg",
+   "dur_s": 5.25,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.43,
+   "m_mean": -24.22,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:24",
+     "file": "sonniss/Alexander Kopeikin - Rocks/rock tumble down debris long 06.wav",
+     "author": "Alexander Kopeikin - Rocks",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202016-%20Game%20Audio%20Bundle%20Part%201of6.zip"
+    }
+   ]
+  },
+  "amb/vehicle_far": {
+   "path": "res://assets/audio/v2/amb/vehicle_far.ogg",
+   "dur_s": 16.05,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -9.97,
+   "m_mean": -18.69,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis, canyon response"
+  },
+  "amb/radio_pip": {
+   "path": "res://assets/audio/v2/amb/radio_pip.ogg",
+   "dur_s": 0.76,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -5.35,
+   "m_mean": -18.61,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "amb/radio_squelch": {
+   "path": "res://assets/audio/v2/amb/radio_squelch.ogg",
+   "dur_s": 1.35,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -4.35,
+   "m_mean": -6.75,
+   "peak_dbfs": -1.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis"
+  },
+  "bunker/geiger_click_a": {
+   "path": "res://assets/audio/v2/bunker/geiger_click_a.ogg",
+   "dur_s": 0.096,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -25.11,
+   "m_mean": -25.11,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:79",
+     "file": "freesound/674113_Sanderboah_Geiger_counter_dry_.mp3",
+     "author": "Sanderboah",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Sanderboah/sounds/674113/"
+    }
+   ]
+  },
+  "bunker/geiger_click_b": {
+   "path": "res://assets/audio/v2/bunker/geiger_click_b.ogg",
+   "dur_s": 0.096,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -25.15,
+   "m_mean": -25.15,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:79",
+     "file": "freesound/674113_Sanderboah_Geiger_counter_dry_.mp3",
+     "author": "Sanderboah",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Sanderboah/sounds/674113/"
+    }
+   ]
+  },
+  "bunker/geiger_click_c": {
+   "path": "res://assets/audio/v2/bunker/geiger_click_c.ogg",
+   "dur_s": 0.096,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -25.32,
+   "m_mean": -25.32,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:79",
+     "file": "freesound/674113_Sanderboah_Geiger_counter_dry_.mp3",
+     "author": "Sanderboah",
+     "licence": "CC0 1.0",
+     "url": "https://freesound.org/people/Sanderboah/sounds/674113/"
+    }
+   ]
+  },
+  "bunker/room_tone": {
+   "path": "res://assets/audio/v2/bunker/room_tone.ogg",
+   "dur_s": 73.1,
+   "pre_roll_s": 0.0,
+   "loop": true,
+   "m_max": -16.16,
+   "m_mean": -17.84,
+   "peak_dbfs": -6.28,
+   "channels": 1,
+   "rate": 32000,
+   "sources": [],
+   "note": "own synthesis (pink air noise through the room response, 120 Hz transformer hum, high-passed at 95 Hz), 73.1 s (review c2)"
+  },
+  "world/nwave_r0": {
+   "path": "res://assets/audio/v2/world/nwave_r0.ogg",
+   "dur_s": 0.4,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -21.31,
+   "m_mean": -21.31,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: shock front rise 0.1 ms, bright flammed tail 15 ms (review c2)"
+  },
+  "world/nwave_r1": {
+   "path": "res://assets/audio/v2/world/nwave_r1.ogg",
+   "dur_s": 0.4,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -18.89,
+   "m_mean": -18.89,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: shock front rise 0.3 ms, bright flammed tail 20 ms (review c2)"
+  },
+  "world/nwave_r2": {
+   "path": "res://assets/audio/v2/world/nwave_r2.ogg",
+   "dur_s": 0.4,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -18.27,
+   "m_mean": -18.27,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: shock front rise 0.8 ms, bright flammed tail 28 ms (review c2)"
+  },
+  "world/nwave_r3": {
+   "path": "res://assets/audio/v2/world/nwave_r3.ogg",
+   "dur_s": 0.4,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.84,
+   "m_mean": -17.84,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: shock front rise 2.0 ms, bright flammed tail 34 ms (review c2)"
+  },
+  "world/nwave_r4": {
+   "path": "res://assets/audio/v2/world/nwave_r4.ogg",
+   "dur_s": 0.4,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.57,
+   "m_mean": -17.57,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: shock front rise 4.0 ms, bright flammed tail 40 ms (review c2)"
+  },
+  "range/presence_a": {
+   "path": "res://assets/audio/v2/range/presence_a.ogg",
+   "dur_s": 0.6,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.66,
+   "m_mean": -17.41,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: 1-3 kHz debris clatter (review c2)"
+  },
+  "range/presence_b": {
+   "path": "res://assets/audio/v2/range/presence_b.ogg",
+   "dur_s": 0.7,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -18.09,
+   "m_mean": -24.19,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: 1-3 kHz debris clatter (review c2)"
+  },
+  "range/presence_c": {
+   "path": "res://assets/audio/v2/range/presence_c.ogg",
+   "dur_s": 0.8,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.06,
+   "m_mean": -17.95,
+   "peak_dbfs": -1.0,
+   "channels": 1,
+   "rate": 48000,
+   "sources": [],
+   "note": "own synthesis: 1-3 kHz debris clatter (review c2)"
+  },
+  "bunker/pencil_roll": {
+   "path": "res://assets/audio/v2/bunker/pencil_roll.ogg",
+   "dur_s": 1.13,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -16.69,
+   "m_mean": -18.51,
+   "peak_dbfs": -1.95,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Hex pencil barrel and resonant desk"
+  },
+  "bunker/cup_tap": {
+   "path": "res://assets/audio/v2/bunker/cup_tap.ogg",
+   "dur_s": 1.29,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.57,
+   "m_mean": -44.25,
+   "peak_dbfs": -1.92,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Wood meeting the drinking glass"
+  },
+  "bunker/pencil_land": {
+   "path": "res://assets/audio/v2/bunker/pencil_land.ogg",
+   "dur_s": 0.75,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -20.41,
+   "m_mean": -39.03,
+   "peak_dbfs": -1.95,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Pencil hits concrete"
+  },
+  "bunker/pencil_skip": {
+   "path": "res://assets/audio/v2/bunker/pencil_skip.ogg",
+   "dur_s": 0.75,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -21.58,
+   "m_mean": -40.64,
+   "peak_dbfs": -1.93,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Pencil tip rebounds"
+  },
+  "bunker/pencil_stop": {
+   "path": "res://assets/audio/v2/bunker/pencil_stop.ogg",
+   "dur_s": 0.75,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -22.09,
+   "m_mean": -35.21,
+   "peak_dbfs": -2.01,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Pencil rolls to rest"
+  },
+  "bunker/floor": {
+   "path": "res://assets/audio/v2/bunker/floor.ogg",
+   "dur_s": 1.04,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.75,
+   "m_mean": -43.91,
+   "peak_dbfs": -1.92,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Floor and desk answer the first jolt"
+  },
+  "bunker/catch": {
+   "path": "res://assets/audio/v2/bunker/catch.ogg",
+   "dur_s": 1.51,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -10.65,
+   "m_mean": -32.36,
+   "peak_dbfs": -1.67,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Steel door catch rebounds on its strike plate"
+  },
+  "bunker/pane": {
+   "path": "res://assets/audio/v2/bunker/pane.ogg",
+   "dur_s": 1.18,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -12.79,
+   "m_mean": -35.25,
+   "peak_dbfs": -1.97,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Viewing pane in its frame"
+  },
+  "bunker/light_wire": {
+   "path": "res://assets/audio/v2/bunker/light_wire.ogg",
+   "dur_s": 1.75,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.11,
+   "m_mean": -26.44,
+   "peak_dbfs": -1.83,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Loose hanging wire above the desk"
+  },
+  "bunker/strain": {
+   "path": "res://assets/audio/v2/bunker/strain.ogg",
+   "dur_s": 1.37,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.73,
+   "m_mean": -41.79,
+   "peak_dbfs": -2.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Steel door frame under tension"
+  },
+  "bunker/grit": {
+   "path": "res://assets/audio/v2/bunker/grit.ogg",
+   "dur_s": 2.89,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.23,
+   "m_mean": -24.43,
+   "peak_dbfs": -2.08,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Small plaster grains land and skip"
+  },
+  "bunker/monitor": {
+   "path": "res://assets/audio/v2/bunker/monitor.ogg",
+   "dur_s": 0.95,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -14.65,
+   "m_mean": -17.6,
+   "peak_dbfs": -1.72,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Porch receiver loses sync and the picture collapses"
+  },
+  "bunker/watch_switch": {
+   "path": "res://assets/audio/v2/bunker/watch_switch.ogg",
+   "dur_s": 0.46,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -22.34,
+   "m_mean": -22.34,
+   "peak_dbfs": -2.38,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Radio switch detent and spring return"
+  },
+  "bunker/watch_sleeve": {
+   "path": "res://assets/audio/v2/bunker/watch_sleeve.ogg",
+   "dur_s": 1.42,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -12.34,
+   "m_mean": -16.08,
+   "peak_dbfs": -2.31,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Sleeve brushes over the desk"
+  },
+  "bunker/watch_relay": {
+   "path": "res://assets/audio/v2/bunker/watch_relay.ogg",
+   "dur_s": 0.96,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -17.46,
+   "m_mean": -20.66,
+   "peak_dbfs": -2.0,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Porch monitor gain adjustment"
+  },
+  "bunker/watch_exhale": {
+   "path": "res://assets/audio/v2/bunker/watch_exhale.ogg",
+   "dur_s": 1.74,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.34,
+   "m_mean": -17.46,
+   "peak_dbfs": -2.1,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [
+    {
+     "src": "m:72",
+     "file": "sonniss/Articulated Sounds - Human Male Breathe/HUMAN BREATH Male_Deep Mouth Inhale and Powerful Strong Exhale with Acceleration_A.wav",
+     "author": "Articulated Sounds - Human Male Breathe",
+     "licence": "Sonniss GDC Game Audio Bundle licence (composite only)",
+     "url": "https://downloads.sonniss.com/Sonniss.com%20-%20GDC%202020%20-%20Game%20Audio%20Bundle%20Part1of14.zip"
+    }
+   ],
+   "note": "Source composite with original synthetic breath and clothing movement in tools/sound_foley.py."
+  },
+  "bunker/starter": {
+   "path": "res://assets/audio/v2/bunker/starter.ogg",
+   "dur_s": 2.83,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -13.83,
+   "m_mean": -25.77,
+   "peak_dbfs": -2.49,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Relay armature, fluorescent starter and settling ballast"
+  },
+  "bunker/chain_stop": {
+   "path": "res://assets/audio/v2/bunker/chain_stop.ogg",
+   "dur_s": 1.27,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.03,
+   "m_mean": -28.94,
+   "peak_dbfs": -1.94,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Loose links catching on the window frame"
+  },
+  "bunker/coast": {
+   "path": "res://assets/audio/v2/bunker/coast.ogg",
+   "dur_s": 2.46,
+   "pre_roll_s": 0.05,
+   "loop": false,
+   "m_max": -15.37,
+   "m_mean": -37.27,
+   "peak_dbfs": -1.9,
+   "channels": 2,
+   "rate": 48000,
+   "sources": [],
+   "note": "Original synthesis in tools/sound_foley.py. Monitor supply fan coasting down"
+  }
+ }
+}

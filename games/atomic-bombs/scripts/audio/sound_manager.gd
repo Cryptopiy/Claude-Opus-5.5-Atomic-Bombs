@@ -22,9 +22,28 @@ extends Node
 ## Blast layers use non-positional AudioStreamPlayer (the sound is the observer's), the rocket
 ## uses AudioStreamPlayer3D. One-shot events never retrigger on backward scrubbing or at
 ## time_scale 0; a forward jump starts a layer at the matching offset or skips it if it is over.
+##
+## v2 (docs/v2/SOUND_V2.md): the bus graph of R5 (Master [HP 22 Hz, HardLimiter -1.5 dB] <- Ears
+## [muffle LP 24 dB] <- Duck <- Ambience / Precursor / Rocket; World, Bunker, Echo, Range bands ->
+## Ears; Body and Tinnitus -> Master, never muffled), the dramaturgy around the arrival
+## (SoundDrama: flash drop, heartbeat, seismic precursor, reverse swell, arrival layers, negative
+## phase, echoes, afterwind), the range destruction (RangeAudio) and the ears v2 (muffle 1500-500 Hz
+## recovering over 4-10 s, a 4.2 kHz tinnitus that can be switched off). Every per-bomb file and v2
+## one-shot starts with a short pre-roll of silence and is started that much early, so the
+## frame-quantised start never cuts its onset.
 
 const AudioSynth = preload("res://scripts/audio/audio_synth.gd")
 const BlastSynth = preload("res://scripts/audio/blast_synth.gd")
+const SoundBank = preload("res://scripts/audio/sound_bank.gd")
+const SoundDrama = preload("res://scripts/audio/sound_drama.gd")
+const ObservationScore = preload("res://scripts/audio/observation_score.gd")
+const RangeAudio = preload("res://scripts/audio/range_audio.gd")
+const RangeEvents = preload("res://scripts/audio/range_events_stub.gd")
+const BUNKER_EAR := Vector3(0.0, 1.6, 0.0)
+## The desk and rear hatch are on the right, the porch screen and
+## suspended chain on the left. Keep the rear return nearer the centre.
+const ROOM_PAN := {"Desk": 0.39, "Window": 0.20, "Door": 0.31, "Lamp": -0.47, "Monitor": -0.43}
+enum Dynamics { CINEMA, NIGHT, SMALL_SPEAKERS }
 
 const SOUND_SPEED := 343.0
 const LN10 := 2.302585092994046
@@ -61,7 +80,14 @@ const WHISTLE_MIN_DB := -24.0
 const UI_DB := -10.0
 const UI_KINDS := ["click", "select", "launch", "warn", "error"]
 const MAX_THUNDER := 7
-const EXIT_DRAIN_MS := 60
+## The concussion cut (v2 review c2 issue 3): the ears close this long after the shock arrives, in
+## MUFFLE_ATTACK s.
+const MUFFLE_DELAY := 0.255
+## The world's dip eases in over this long from the muffle's onset (c12a: at the full dip within
+## 20 ms, the muffled 3 km arrival measured 2.3 LU under the 20 km one in its first 600 ms)
+const MUFFLE_DIP_IN := 0.8
+const MUFFLE_ATTACK := 0.025
+const EXIT_DRAIN_MS := 130
 ## One player per thunder roll: reusing a playing player would cut its tail (set_stream stops it).
 const BLAST_IDS := ["crack", "crack2", "thump", "infra", "rumble", "thunder0", "thunder1",
 		"thunder2", "thunder3", "thunder4", "thunder5", "thunder6", "roar", "wind",
@@ -156,9 +182,56 @@ var _rk_fade := 1.0                # rocket fade-out after rocket_stop()
 var _mf_rec := 4.0
 var _mf_min := 1000.0
 var _mf_dip := -6.0
+var _mf_body := 4.0
 var _tin_db := -18.0
 var _tin_tau := 4.0
 var _muffle := 0.0
+# v2
+var drama: SoundDrama
+var _observation := ObservationScore.new()
+var range_audio: RangeAudio
+## Tinnitus after a strong blast (a menu option can switch it off; --no_tinnitus does).
+var tinnitus_enabled := true:
+	set(value):
+		tinnitus_enabled = value and not OS.get_cmdline_user_args().has("--no_tinnitus")
+		if not tinnitus_enabled and is_instance_valid(_tinnitus):
+			_tinnitus.stop()
+## 0 cinema, 1 night, 2 small speakers. Changes also take effect while playing.
+var dynamic_range: int = Dynamics.CINEMA:
+	set(value):
+		dynamic_range = clampi(value, Dynamics.CINEMA, Dynamics.SMALL_SPEAKERS)
+		if is_setup:
+			_apply_mix(_last_age)
+var _mix_trim := 0.0
+var _link_gain_db := 0.0
+var _link_amp := AudioEffectAmplify.new()
+var _envelopes := {}
+var _dip_db := 0.0
+var _body_db := 0.0
+var _window_weight := 0.0
+var _listener := BUNKER_EAR
+var _listener_right := Vector3.RIGHT
+var _mic_external := false
+var _audio_listener: AudioListener3D
+var _pending_range: WeakRef
+var _range_humidity := 0.35
+var _position_effects: Array[AudioEffect] = []
+var _closing := false
+var _seek_target := -INF
+var _mf_hold := 0.3
+var _tin_m := 0.0
+var _t_seis := 0.0
+var _hp_master: AudioEffectHighPassFilter
+var _lp_bands: Array[AudioEffectLowPassFilter] = []
+var _lp_echo: AudioEffectLowPassFilter
+var _capture: AudioEffectCapture
+var _meter_peak := 0.0
+var _meter_frame := 0
+var _meter_offset := 0
+var _meter_t := 0.0
+var _meter_max_gr := 0.0
+var _meter_on := false
+var _preroll := 0.0                # pre-roll of the bomb's recording (samples.json)
 
 # ambience
 var _amb_on := false
@@ -180,14 +253,60 @@ var _src_known := false
 
 # =============================================================================== public API
 
+## The driver is chosen before this node starts. A live session can
+## reach the menu with a working mixer but no physical output.
+func output_unavailable() -> bool:
+	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
+	var automated := OS.has_feature("movie")
+	if game != null:
+		automated = automated or bool(game.get("is_test_rig")) or bool(game.get("is_movie"))
+	automated = automated or not Engine.get_write_movie_path().is_empty() or Engine.is_editor_hint()
+	automated = automated or OS.get_environment("AB_SILENT_CAPTURE") == "1"
+	var args := OS.get_cmdline_args()
+	args.append_array(OS.get_cmdline_user_args())
+	return _unexpected_dummy(AudioServer.get_driver_name(), DisplayServer.get_name(), automated, args)
+
+
+static func _unexpected_dummy(driver: String, display: String, automated: bool, args: PackedStringArray) -> bool:
+	if driver != "Dummy" or display == "headless" or automated:
+		return false
+	for value in args:
+		var flag := value.get_slice("=", 0)
+		if flag in ["--headless", "--audio-driver", "--write-movie", "--script", "-s", "--no_prefs",
+				"--no_audio_warning", "--shots", "--qa_matrix", "--world_test", "--autolaunch",
+				"--menu_drive", "--ui_shot", "--test_ui", "--live_shots", "--video_log",
+				"--trace_boot", "--selftest", "--quit-after", "--suite", "--entry_test", "--terminal"]:
+			return false
+	return true
+
+
 ## Creates the buses (Master limiter, Ears, Blast, World, Bunker, UI) and generates all sounds.
 func setup() -> void:
 	if is_setup:
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var ua := OS.get_cmdline_user_args()
+	tinnitus_enabled = tinnitus_enabled and not ua.has("--no_tinnitus")
+	_meter_on = ua.has("--audio_meter")
 	_setup_buses()
 	_generate()
+	# Preload small shared cues during setup, keeping file IO off the frame
+	# that first needs a glass, pencil or crowd of range voices.
+	for key: String in SoundBank.meta():
+		SoundBank.stream(key)
 	_make_players()
+	drama = SoundDrama.new()
+	drama.name = "Drama"
+	drama.envelopes = _envelopes
+	add_child(drama)
+	drama.setup()
+	drama.log_events = log_events
+	range_audio = RangeAudio.new()
+	range_audio.name = "RangeAudio"
+	add_child(range_audio)
+	_audio_listener = AudioListener3D.new()
+	_audio_listener.name = "Microphone"
+	add_child(_audio_listener)
 	# offline render (--write-movie ... --quit-after N): the movie writer mixes audio on the main
 	# thread once per frame, so voices still playing when the engine quits are never released
 	# (leaked AudioStreamPlayback instances at exit). Note the last frame to fade out before it.
@@ -199,12 +318,144 @@ func setup() -> void:
 		if qi >= 0 and qi + 1 < a.size():
 			_movie_quit_frame = int(a[qi + 1])
 	is_setup = true
+	var initial_window := _window_weight
+	_window_weight = -1.0
+	set_bunker_position(initial_window)
+	_apply_mix(-INF)
+
+
+## Fix the recording position for a take, including the 3D flight voices. Changing
+## the lens or cutting between pictures then leaves the recording clock alone.
+func set_microphone(listener: Vector3, listener_right: Vector3 = Vector3.RIGHT, external: bool = false) -> void:
+	_listener = listener if listener.is_finite() else BUNKER_EAR
+	var right := Vector3(listener_right.x, 0.0, listener_right.z)
+	_listener_right = right.normalized() if right.is_finite() and right.length_squared() > 0.0001 else Vector3.RIGHT
+	_mic_external = external
+	if external:
+		_observation.cancel()
+	if not is_setup:
+		return
+	_audio_listener.global_transform = Transform3D(Basis(_listener_right, Vector3.UP, _listener_right.cross(Vector3.UP)), _listener)
+	_audio_listener.make_current()
+	drama.external_mic = external
+	_apply_mix(_last_age)
+
+
+## A linked camera can lose its feed. Dip the programme around the edit
+## without changing UI sounds or the player's listening preset. Silence
+## here is below one unit in a 16-bit movie, even for an overloaded input.
+func set_link_gain(gain: float) -> void:
+	var amount := clampf(gain, 0.0, 1.0) if is_finite(gain) else 1.0
+	var db := linear_to_db(maxf(amount, 0.000001))
+	if is_equal_approx(_link_gain_db, db):
+		return
+	_link_gain_db = db
+	if is_setup:
+		_apply_mix(_last_age)
+
+
+## Rebuild the same event at the other end of a camera link. Keep a
+## caller's fade in force until the next set_link_gain(), in either
+## direction. An explicitly independent remote recorder never calls this.
+func switch_microphone(prepared: Dictionary, sd: Dictionary, age: float, paused := false) -> void:
+	if not is_finite(age):
+		return
+	if not is_setup:
+		setup()
+	var params := sd.duplicate()
+	params["synth_key"] = String(prepared.get("key", sd.get("synth_key", "")))
+	params["start_paused"] = paused or _pause_age
+	prepare_blast(prepared)
+	on_detonation(params)
+	resync_age(age)
+	_apply_mix(age)
+
+
+## Blend smoothly between the desk (0) and the glass (1). The listener remains
+## in the room. Zoom, the exterior camera's field of view and loudness are independent.
+func set_bunker_position(window_weight: float) -> void:
+	var amount := clampf(window_weight, 0.0, 1.0) if is_finite(window_weight) else 0.0
+	if is_equal_approx(_window_weight, amount):
+		return
+	_window_weight = amount
+	if is_setup:
+		_envelope("Window", lerpf(-2.0, 3.0, amount))
+		_envelope("Desk", lerpf(0.0, -4.5, amount))
+		_envelope("Door", lerpf(0.0, -5.0, amount))
+		_envelope("Lamp", lerpf(0.0, -2.0, amount))
+		_envelope("Monitor", lerpf(0.0, -4.5, amount))
+
+
+func _envelope(bus: String, db: float) -> void:
+	var amp: AudioEffectAmplify = _envelopes[bus]
+	if not is_equal_approx(amp.volume_db, db):
+		amp.volume_db = db
+
+
+## Gain at the end of the next mixer block. Include the link envelope
+## and any volume trim on the bus. Parent buses are measured separately.
+func bus_level_db(bus: String) -> float:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return -INF
+	var db := AudioServer.get_bus_volume_db(index)
+	for slot in AudioServer.get_bus_effect_count(index):
+		var amp := AudioServer.get_bus_effect(index, slot) as AudioEffectAmplify
+		if amp != null and AudioServer.is_bus_effect_enabled(index, slot):
+			db += amp.volume_db
+	return db
+
+
+## A predictable gain envelope keeps Night free of compressor pumping. The phone
+## setting makes room for the parallel harmonic layer and quiet close-up details.
+func _apply_mix(age: float) -> void:
+	if not is_setup or bus_ears < 0:
+		return
+	var x := age - _t_shock if _active else -INF
+	var impact := smoothstep(-0.55, -0.08, x)
+	var phone := dynamic_range == Dynamics.SMALL_SPEAKERS
+	_mix_trim = 0.0
+	if dynamic_range == Dynamics.NIGHT:
+		# Keep the long rolls down as well. A fast release here brings
+		# the tail up above the reduced impact.
+		impact *= 1.0 - smoothstep(29.0, 48.0, x)
+		_mix_trim = lerpf(1.0, -9.0, impact)
+	elif phone:
+		impact *= 1.0 - smoothstep(3.0, 26.0, x)
+		_mix_trim = lerpf(1.0, 0.0, impact)
+	# Mixer bus volume jumps at a block boundary. Amplify interpolates
+	# per sample, so the link can drop under a loud exterior recording.
+	if not is_equal_approx(_link_amp.volume_db, _link_gain_db):
+		_link_amp.volume_db = _link_gain_db
+	var cutoff := 76.0 if phone else 22.0
+	if not is_equal_approx(_hp_master.cutoff_hz, cutoff):
+		_hp_master.cutoff_hz = cutoff
+	# The close room and the last pulse settle before the direct recording.
+	# Leave enough room after the floor cue, even in a very short scene.
+	var quiet := 0.0
+	if not _mic_external and x > -0.75 and x < -0.045:
+		quiet = -12.0 * smoothstep(-0.75, -0.48, x) * (1.0 - smoothstep(-0.12, -0.045, x))
+		quiet *= smoothstep(0.75, 1.55, _t_shock - _t_seis)
+	var room := drama.room_trim(age) if _active and drama else 0.0
+	_envelope("Ears", _mix_trim + _dip_db + room)
+	_envelope("Body", _mix_trim + _body_db + quiet + room)
+	_envelope("Tinnitus", _mix_trim)
+	_envelope("Harmonics", 5.0 if phone else 0.0)
+	_envelope("Bunker", -80.0 if _mic_external else (1.5 if phone else 0.0) + quiet)
 
 
 ## Bunker ventilation + electrical hum (fades in/out over ~1.5 s); both are switched off by
 ## VENT_ON / HUM_ON (a silent bunker), so this only arms them.
 func set_ambience(on: bool) -> void:
+	if not on:
+		_observation.cancel()
+	# Movie takes may have different lengths of silence between them.
+	# Start the limiter history on the first frame of the room each time.
+	if on and not _amb_on and is_setup and not _active and not Engine.get_write_movie_path().is_empty():
+		_reset_dsp()
 	_amb_on = on
+	if drama:
+		drama.set_ambience(on)
 
 
 ## Terminal sounds: "click", "select", "launch", "warn", "error".
@@ -220,6 +471,7 @@ func play_ui(kind: String) -> void:
 func rocket_start(world_pos: Vector3) -> void:
 	if not is_setup:
 		return
+	_observation.cancel()
 	_rocket_ign.stop()
 	_rocket_loop.stop()
 	_rk_delay = 0.0
@@ -241,6 +493,47 @@ func rocket_update(world_pos: Vector3) -> void:
 	_rocket_loop.position = world_pos
 	_src_pos = world_pos
 	_src_known = true
+
+
+## [sound v2] Seconds to the detonation while the weapon flies (main.gd): the bunker radio's
+## countdown pips.
+func flight_update(t_to_det: float) -> void:
+	if is_setup and drama:
+		drama.flight_update(t_to_det)
+
+
+## A quiet start in the observation room, without a flight or a countdown.
+func begin_observation() -> void:
+	if not is_setup or _active or _mic_external:
+		return
+	_observation.begin(drama)
+	observation_update(ObservationScore.LEAD)
+
+
+func observation_update(remaining: float) -> void:
+	if not _observation.running:
+		return
+	var game := get_node_or_null("/root/Game")
+	var rate := float(game.get("time_scale")) if game != null else 1.0
+	var hold := bool(game.get("paused")) if game != null else _paused
+	_observation.update(remaining, rate, hold)
+
+
+## Review renders: hear one part of the mix alone. "range": only the range destruction buses (its
+## stem can be measured); "": everything.
+func set_solo(kind: String) -> void:
+	var keep: Array = []
+	if kind == "range":
+		keep = ["Master", "Ears", "World"] + RangeAudio.BANDS
+		for b: String in RangeAudio.BANDS:
+			keep.append(b + "_L")
+			keep.append(b + "_R")
+	for i in range(1, AudioServer.bus_count):
+		AudioServer.set_bus_mute(i, not keep.is_empty() and not (String(AudioServer.get_bus_name(i)) in keep))
+	# the range buses send through World: the drama's own World layers (swell, N-wave, roar, reverse
+	# wind, afterwind, late events) are silenced at their players instead
+	if drama:
+		drama.world_muted = not keep.is_empty()
 
 
 func rocket_stop() -> void:
@@ -277,14 +570,11 @@ func prepare_blast(params: Dictionary) -> void:
 	# the bomb's recording: nothing to synthesize, only its streams to load (OGG, a few ms)
 	_smp_plan = {}
 	var plan: Dictionary = params.get("sample", {})
-	if not plan.is_empty():
-		var fs := _smp_load(String(plan.get("front", "")))
-		var ts := _smp_load(String(plan.get("tail", "")))
-		if fs != null and ts != null:
-			_smp_plan = plan
-			_smp_stream = {"smp_front": fs, "smp_tail": ts, "smp_echo": fs,
-					"smp_ext": _smp_load(RUMBLE_LOOP_PATH), "rattle": _smp_load(RATTLE_PATH)}
-			return
+	var loaded := warm_recording(plan)
+	if not loaded.is_empty():
+		_smp_stream = loaded
+		_smp_plan = plan
+		return
 	_syn_mutex.lock()
 	_syn_want = _syn_key
 	var have := _syn_res_key == _syn_key and not _syn_res.is_empty()
@@ -298,7 +588,25 @@ func prepare_blast(params: Dictionary) -> void:
 	_syn_pending.append(_syn_task)
 
 
-## A sample asset (loaded once, then cached); null if it is missing.
+## Populate the cache without starting a take or changing its listener.
+## The opening can safely call this while the loading indicator is visible.
+func warm_recording(plan: Dictionary) -> Dictionary:
+	if not plan.is_empty():
+		# Fetch all companion streams before the detonation frame.
+		var details := SoundBank.sample_entry(String(plan.get("id", "")))
+		for key: String in ["swell", "hb", "roar"]:
+			SoundBank.stream_path(String(details.get(key, "")))
+		for echo: Dictionary in (details.get("echoes", {}) as Dictionary).values():
+			SoundBank.stream_path(String(echo.get("path", "")))
+		var fs := _smp_load(String(plan.get("front", "")))
+		var ts := _smp_load(String(plan.get("tail", "")))
+		if fs != null and ts != null:
+			return {"smp_front": fs, "smp_tail": ts, "smp_echo": fs,
+					"smp_ext": _smp_load(RUMBLE_LOOP_PATH), "rattle": _smp_load(RATTLE_PATH)}
+	return {}
+
+
+## Load each available stream once, caching missing paths as null.
 func _smp_load(path: String) -> AudioStream:
 	if path == "":
 		return null
@@ -336,12 +644,15 @@ func _synth_ready(key: String) -> Dictionary:
 
 
 ## Schedules the explosion soundtrack. Keys: yield_kt, distance_m (slant), t_seismic, t_shock,
-## p_psi, nuclear, kind, megaton; optional hob_m (burst height, adds the second report of high
-## bursts). Missing keys get physical defaults. Call update_age() every frame afterwards.
+## p_psi, nuclear, kind, megaton; optional hob_m (burst height; logged, it adds no report: v2 review
+## c2 issue 9). Missing keys get physical defaults. Call update_age() every frame afterwards.
 func on_detonation(p: Dictionary) -> void:
 	if not is_setup:
 		setup()
 	_stop_layers()
+	_seek_target = -INF
+	set_microphone(p.get("listener", _listener), p.get("listener_right", _listener_right),
+			bool(p.get("external_mic", _mic_external)))
 	whistle_stop()
 	event_log.clear()
 	# NaN / inf / missing values fall back to physical defaults (never reach a volume or a timer)
@@ -365,7 +676,7 @@ func on_detonation(p: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(int(_w * 1000.0), int(_d)))
 
-	# overall level from the peak overpressure (log), the limiter keeps the mix <= -0.3 dBFS
+	# Overall level of the fallback procedural layers.
 	_lvl = clampf(-8.0 + 9.0 * _log10(maxf(_psi, 1.0e-6)), -38.0, 3.0)
 	# air absorption: 8 kHz at 1 km down to 250 Hz at 100+ km
 	var cut := clampf(8000.0 * pow(_d / 1000.0, -0.7526), 250.0, 16000.0) * float(mods["cut"])
@@ -392,9 +703,14 @@ func on_detonation(p: Dictionary) -> void:
 	# the air blast
 	# (a layer pitched down by p lasts 1/p longer: 10*log10(p) keeps its energy comparable)
 	_add_ev(_t_shock, "crack", "crack", _lvl + float(mods["crack"]) + _e_comp(pc), pc)
-	if hob >= 1000.0 or _kind == "NUCLEAR_HIGH_AIR":
-		_add_ev(_t_shock + 0.35 + maxf(hob, 1500.0) / 4000.0, "crack2", "crack",
-				_lvl + float(mods["crack"]) - 5.0 + _e_comp(pc), pc * 0.92)
+	# (v2: a ground observer hears a single front: incident and reflected waves meet AT the ground,
+	# so hob_m alone adds no report. v2 review c2 issue 9: the only second crack is the far-field
+	# N-wave's rear shock, t+ + t- (t- = 1.2 t+, the blast model's negative lobe) after the front, 9 dB
+	# under it, where t+ >= 0.3 s - for every burst type, as SoundDrama does in sample mode)
+	var t_pos := clampf(BlastPhysics.positive_phase(_w, maxf(_psi, 0.01), surface), 0.05, 3.0)
+	if t_pos >= 0.3:
+		_add_ev(_t_shock + 2.2 * t_pos, "crack2", "crack",
+				_lvl + float(mods["crack"]) - 9.0 + _e_comp(pc), pc * 0.92)
 	_add_ev(_t_shock + 0.004, "thump", "thump",
 			_lvl + float(mods["thump"]) + (0.0 if nuclear else -2.0) + _e_comp(pt), pt)
 	if mega or _w >= 500.0:
@@ -402,13 +718,23 @@ func on_detonation(p: Dictionary) -> void:
 		_add_ev(_t_shock + 0.01, "infra", "infra", _lvl - (1.0 if mega else 3.0) + _e_comp(pi), pi)
 	_add_ev(_t_shock + 0.03, "rumble", "rumble",
 			_lvl + clampf(-2.0 + 1.5 * lw, -9.0, 2.0) + float(mods["rumble"]) + _e_comp(pr), pr)
-	# bunker reaction
+	# bunker reaction (v2: the bank's recorded layers when present, levelled from the arrival's
+	# loudness target; the window cracks from 4 psi as bunker.gd shows it)
+	var l_arr := _arrival_lufs(sample)
 	if _psi >= 0.15:
-		_add_ev(_t_shock + 0.04, "debris", "debris", clampf(-18.0 + 9.0 * _log10(_psi / 0.15), -24.0, 0.0), 1.0)
+		# (T + 0.3: the grit is shaken loose and falls; at T + 0.04 its grains stacked on the report's
+		# peak: 0.7 dB of the limiter's 3.4 dB on Tsar Bomba at 150 km, c9 render)
+		_add_ev(_t_shock + 0.3, "debris", "debris", clampf(-18.0 + 9.0 * _log10(_psi / 0.15), -24.0, 0.0), 1.0)
+		# v2 review c1 (issue 8): a band-limited grit / pebble trickle (three variants by the event),
+		# 11 dB lower than c1's hiss, scaled with the overpressure
+		var dv: String = ["bunker/dust", "bunker/dust_b", "bunker/dust_c"][posmod(int(_w * 7.0) + int(_d / 97.0), 3)]
+		_v2_asset(_events[-1], dv, minf(l_arr - 25.0 + 6.0 * _log10(_psi / 0.15), l_arr - 16.0))
 	if _psi >= 25.0:
 		_add_ev(_t_shock, "glass", "glass_shatter", 0.0, 1.0)
-	elif _psi >= 10.0:
+		_v2_asset(_events[-1], "bunker/glass_shatter", l_arr - 4.0)
+	elif _psi >= 4.0:
 		_add_ev(_t_shock + 0.01, "glass", "glass_crack", -2.0, 1.0)
+		_v2_asset(_events[-1], "bunker/glass_crack", l_arr - 9.0 + 3.0 * clampf(_log10(_psi / 4.0), 0.0, 1.0))
 	# distant thunder rolls / echoes from the ranges
 	var n_th := 0
 	if nuclear:
@@ -459,19 +785,110 @@ func on_detonation(p: Dictionary) -> void:
 		(_p[id] as AudioStreamPlayer).stream = st
 		_base_pitch[id] = float(_loops[id]["pitch"])
 
-	# ringing in the ears
-	_mf_on = _psi > 2.0
+	# ears v2 (R5 section 4.2): from 1 psi outside the bunker the hearing is muffled - a low-pass
+	# down to 900..450 Hz, held 0.5..0.8 s, recovering exponentially over 4..10 s - and a 4.2 kHz
+	# tinnitus rings (-40..-30 LUFS, masked by -6 dB once the low-pass is back above 4 kHz)
+	# (v2 review c1 issue 10: deeper where it triggers: m over 1..10 psi, 900 -> 450 Hz, held
+	# 0.5-0.8 s) (v2 review c2 issue 3, the concussion cut: the ears close MUFFLE_DELAY s after the
+	# shock in MUFFLE_ATTACK s, so the crack, the thump and the door ring are heard in full; the dip is
+	# -3..-5 dB (c11: -4..-14 made the closest nuclear arrival the quietest one) and the Body bus,
+	# never muffled, is lifted 4..6 dB meanwhile: felt, not heard)
+	_mf_on = _psi >= 1.0 and not _mic_external
 	if _mf_on:
-		var m := clampf(_log10(_psi / 2.0), 0.0, 1.0)
-		_mf_rec = 3.0 + 7.0 * m
-		_mf_min = exp(lerpf(log(1800.0), log(320.0), m))
-		_mf_dip = -3.0 - 9.0 * m
-		_tin_db = -18.0 + 8.0 * m
-		_tin_tau = 3.0 + 5.0 * m
+		var m := clampf(_log10(_psi), 0.0, 1.0)
+		_mf_rec = 4.0 + 6.0 * m
+		_mf_min = exp(lerpf(log(900.0), log(450.0), m))
+		_mf_dip = -3.0 - 2.0 * m
+		_mf_body = 4.0 + 2.0 * m
+		_mf_hold = 0.5 + 0.3 * m
+		_tin_m = m
+		_tin_db = lerpf(-40.0, -30.0, m)
+		_tin_tau = 3.0 + 4.0 * m
+	_t_seis = t_seis
+	# v2 dramaturgy and the range destruction
+	var plan_used: Dictionary = _smp_plan if sample else {}
+	drama.log_events = log_events
+	range_audio.log_events = log_events
+	_pending_range = null
+	_range_humidity = _num(p, "humidity", 0.35)
+	var rev: Array = p.get("range_events", [])
+	var normalize := false
+	var rn: Object = p.get("range_node")
+	if is_instance_valid(rn):
+		if rn.has_method("is_ready") and not bool(rn.call("is_ready")):
+			_pending_range = weakref(rn)
+			rev = []
+		elif rn.has_method("events"):
+			rev = rn.call("audio_events" if rn.has_method("audio_events") else "events")
+			normalize = true
+		else:
+			rev = RangeEvents.collect(rn)
+	range_audio.schedule(rev, _listener, _t_shock, _range_humidity, _listener_right, use_threads, normalize)
+	drama.range_fires = range_audio.fire_count
+	drama.range_fire_t0 = range_audio.fire_t0
+	# (v2 review c2 issue 3: the tail is levelled from the REALISED arrival - the recording's loudness
+	# as played after the peak cap - and the ears' muffle, not from the map's target)
+	var l_real := float(_smp_plan.get("play_lufs", l_arr)) if sample else l_arr
+	drama.range_ducks = range_audio.duck_list(_t_shock)
+	drama.start({"yield_kt": _w, "distance_m": _d, "t_seismic": t_seis, "t_shock": _t_shock,
+			"t_plus": BlastPhysics.positive_phase(_w, maxf(_psi, 0.01), surface), "p_psi": _psi,
+			"nuclear": nuclear, "lufs": l_arr, "lufs_real": l_real, "plan": plan_used, "couple": float(mods["couple"]),
+			"sound_seed": int(p.get("sound_seed", 0)),
+			"monitor_cut": float(p.get("monitor_cut", INF)),
+			"high_air": _kind == "NUCLEAR_HIGH_AIR", "hob_m": hob,
+			"muffle_m": clampf(_log10(maxf(_psi, 1.0e-6)), 0.0, 1.0) if _mf_on else -1.0})
 	_active = true
 	_last_age = -1.0e9
-	_pause_age = false
+	_pause_age = bool(p.get("start_paused", false))
 	_refresh_pause()
+	_apply_mix(0.0)
+
+
+func _poll_range(age: float) -> void:
+	var ready := false
+	if _pending_range != null:
+		var node: Object = _pending_range.get_ref()
+		if not is_instance_valid(node):
+			_pending_range = null
+		elif bool(node.call("is_ready")):
+			_pending_range = null
+			var getter := "audio_events" if node.has_method("audio_events") else "events"
+			var source: Array = node.call(getter) if node.has_method(getter) else RangeEvents.collect(node)
+			range_audio.schedule(source, _listener, _t_shock, _range_humidity, _listener_right, use_threads, true)
+			ready = range_audio._task == -1
+	# Wait only on a jump, in offline mode, or when the next event could be imminent.
+	if range_audio.poll(age >= minf(0.25, 0.5 * _t_shock) or _seek_target > -INF or
+			not Engine.get_write_movie_path().is_empty()) or ready:
+		drama.set_range(range_audio.fire_count, range_audio.fire_t0, range_audio.duck_list(_t_shock))
+
+
+## Explicit editor/replay seek. Ordinary age updates preserve v1's no-retrigger
+## scrub semantics. A seek rebuilds the active voices, including polyphonic tails.
+## Paused seeks release the old take immediately and coalesce until playback resumes.
+func resync_age(age: float) -> void:
+	if not _active or not is_finite(age):
+		return
+	_seek_target = maxf(age, 0.0)
+	for id: String in _p:
+		(_p[id] as AudioStreamPlayer).stop()
+	_tinnitus.stop()
+	_rocket_loop.stop()
+	_rocket_ign.stop()
+	_whistle.stop()
+	_rk_state = 0
+	_wh_state = 0
+	drama.rewind()
+	range_audio.rewind()
+	for ev: Dictionary in _events:
+		ev["fired"] = false
+	event_log.clear()
+	_last_age = -1.0e9
+	_set_muffle(0.0)
+	_refresh_pause()
+	if not _paused:
+		_sync_voices(_seek_target, 1.0)
+	if log_events:
+		print("AUDIO2 resync age=%.6f paused=%s" % [age, str(_paused)])
 
 
 ## Drive the soundtrack with the explosion age (game seconds) every frame.
@@ -483,11 +900,16 @@ func update_age(age: float, time_scale: float) -> void:
 	_refresh_pause()
 	if _paused:
 		return
+	_sync_voices(age, time_scale)
+
+
+func _sync_voices(age: float, time_scale: float) -> void:
+	_poll_range(age)
 	_slow = _slow_factor(time_scale)
 	var backwards := age < _last_age - 1.0e-4
 	if not backwards:
 		for ev: Dictionary in _events:
-			if not ev["fired"] and age >= float(ev["t"]):
+			if not ev["fired"] and age >= float(ev["t"]) - float(ev.get("pre", 0.0)):
 				var id: String = ev["id"]
 				var grp := "synth" if id.begins_with("blast_") else ("generic" if id in GENERIC_IDS else
 						("sample" if id.begins_with("smp_") else ""))
@@ -496,7 +918,7 @@ func update_age(age: float, time_scale: float) -> void:
 				ev["fired"] = true
 				if grp != "" and grp != _mode:
 					continue
-				_fire(ev, age - float(ev["t"]), age)
+				_fire(ev, age - float(ev["t"]) + float(ev.get("pre", 0.0)), age)
 	if _mode == "sample" and _loops.has("smp_ext"):
 		var pt := _p["smp_tail"] as AudioStreamPlayer
 		if pt.playing and not pt.stream_paused and time_scale > 0.0:
@@ -504,7 +926,13 @@ func update_age(age: float, time_scale: float) -> void:
 			lx["t0"] = age + (float(lx["t0_s"]) - pt.get_playback_position()) * time_scale / maxf(_slow, 1.0e-3)
 	_update_loops(age, not backwards)
 	_update_ears(age)
+	_apply_mix(age)
 	_update_amb_mod(age)
+	drama.update(age, _slow, _seek_target > -INF)
+	if _seek_target > -INF:
+		drama.process_ambience(0.0, drama._tod)
+		_seek_target = -INF
+	range_audio.update(age, _last_age, _slow)
 	for id: String in _p:
 		var pl: AudioStreamPlayer = _p[id]
 		if pl.playing:
@@ -515,10 +943,17 @@ func update_age(age: float, time_scale: float) -> void:
 ## Silences everything explosion/flight related and resets the state between launches.
 ## The ambience keeps its on/off state.
 func stop_all() -> void:
+	var reset_mixer := is_setup and _active and not _closing
 	_active = false
+	_pending_range = null
+	_seek_target = -INF
 	_events.clear()
 	_loops.clear()
 	_stop_layers()
+	if drama:
+		drama.stop()
+	if range_audio:
+		range_audio.stop()
 	if is_setup:
 		_rocket_ign.stop()
 		_rocket_loop.stop()
@@ -536,6 +971,17 @@ func stop_all() -> void:
 	_amb_mod_hum = 1.0
 	_vent_pitch = 1.0
 	_last_age = -1.0e9
+	_mic_external = false
+	_link_gain_db = 0.0
+	_link_amp.volume_db = 0.0
+	_listener = BUNKER_EAR
+	_listener_right = Vector3.RIGHT
+	if is_setup:
+		_audio_listener.clear_current()
+		drama.external_mic = false
+		if reset_mixer:
+			_reset_dsp()
+		_apply_mix(-INF)
 
 
 # =============================================================================== setup
@@ -549,15 +995,19 @@ func _exit_tree() -> void:
 	# stop every voice so the AudioServer drops its playbacks before the engine shuts down
 	if not is_setup:
 		return
+	_closing = true
 	for tid in _syn_pending:
 		WorkerThreadPool.wait_for_task_completion(tid)
 	_syn_pending.clear()
 	stop_all()
+	if drama:
+		drama.stop_everything()
 	for c in get_children():
 		if c is AudioStreamPlayer:
 			(c as AudioStreamPlayer).stop()
 		elif c is AudioStreamPlayer3D:
 			(c as AudioStreamPlayer3D).stop()
+	SoundBank.clear_cache()
 	# The AudioServer frees stopped playbacks on its mix thread one or two periods later; quitting
 	# right away reports them (and their streams) as leaked ObjectDB instances. Give the mix thread
 	# that time once here. (--write-movie mixes on the main thread per frame: waiting cannot help.)
@@ -565,10 +1015,38 @@ func _exit_tree() -> void:
 		OS.delay_msec(EXIT_DRAIN_MS)
 
 
+func _owned_effects() -> Array:
+	var all_fx: Array = [limiter, lp_ears, lp_blast, reverb_blast, eq_smp, pan_smp, _hp_master, _lp_echo, _capture]
+	all_fx.append_array(_lp_bands)
+	all_fx.append_array(_position_effects)
+	all_fx.append(_link_amp)
+	all_fx.append_array(_envelopes.values())
+	return all_fx
+
+
+## Playback stops do not flush the limiter's gain history or the state of
+## disabled filters. A fresh processor instance for each effect isolates the
+## next take while preserving its bus index, resource settings and bypass.
+func _reset_dsp() -> void:
+	var owned := _owned_effects()
+	for b in AudioServer.bus_count:
+		for i in AudioServer.get_bus_effect_count(b):
+			var fx := AudioServer.get_bus_effect(b, i)
+			if not owned.has(fx) or (fx == limiter and not _own_limiter):
+				continue
+			var enabled := AudioServer.is_bus_effect_enabled(b, i)
+			AudioServer.remove_bus_effect(b, i)
+			AudioServer.add_bus_effect(b, fx, i)
+			AudioServer.set_bus_effect_enabled(b, i, enabled)
+	_meter_peak = 0.0
+	_meter_max_gr = 0.0
+	_meter_t = 0.0
+
+
 ## Takes our effects off the AudioServer buses (they would otherwise outlive the scene tree
 ## and be reported as leaked ObjectDB instances at exit).
 func _release_effects() -> void:
-	for fx: AudioEffect in [limiter, lp_ears, lp_blast, reverb_blast, eq_smp, pan_smp]:
+	for fx: AudioEffect in _owned_effects():
 		if fx == null or (fx == limiter and not _own_limiter):
 			continue
 		for b in AudioServer.bus_count:
@@ -588,20 +1066,89 @@ func _setup_buses() -> void:
 		limiter = AudioEffectHardLimiter.new()
 		AudioServer.add_bus_effect(0, limiter)
 		_own_limiter = true
-	limiter.ceiling_db = -0.3
+	# v2: -1.5 dB sample-peak ceiling (<= -1 dBTP after the inter-sample overshoot); a 22 Hz
+	# high-pass before it (sub-sonic energy only costs headroom)
+	limiter.ceiling_db = -1.5
 	limiter.pre_gain_db = 0.0
-	limiter.release = 0.15
+	# (c12a: 0.25 s, was 0.6: the limiter's linear release after a crack held 1-2 dB off the
+	# arrival's first 400 ms; the review's renders never show it working more than a few blocks)
+	limiter.release = 0.25
+	if _hp_master == null:
+		_hp_master = AudioEffectHighPassFilter.new()
+		_hp_master.cutoff_hz = 22.0
+		_hp_master.resonance = 0.5
+		_hp_master.db = AudioEffectFilter.FILTER_12DB
+		AudioServer.add_bus_effect(0, _hp_master, 0)
+	if (_meter_on or OS.has_feature("movie")) and _capture == null:
+		# pre-limiter peak meter (GR estimate): directly before the limiter, after the high-pass
+		# (review c1 issue 17: it measured before the high-pass)
+		_capture = AudioEffectCapture.new()
+		_capture.buffer_length = 0.25
+		var li := 0
+		for i in AudioServer.get_bus_effect_count(0):
+			if AudioServer.get_bus_effect(0, i) == limiter:
+				li = i
+		AudioServer.add_bus_effect(0, _capture, li)
+	# debug (review renders): the limiter off, to compare the mix with and without its gain riding
+	if OS.get_cmdline_user_args().has("--no_limiter"):
+		for i in AudioServer.get_bus_effect_count(0):
+			if AudioServer.get_bus_effect(0, i) == limiter:
+				AudioServer.set_bus_effect_enabled(0, i, false)
+	# R5 bus graph (a bus can only send to a lower index: created in this order)
 	_make_bus("Ears", "Master")
-	_make_bus("Blast", "Ears")
-	_make_bus("BlastSyn", "Ears")
-	_make_bus("BlastSmp", "Ears")
+	_make_bus("Body", "Master")
+	_make_bus("Tinnitus", "Master")
+	_make_bus("UI", "Master")
+	_make_bus("Duck", "Ears")
 	_make_bus("World", "Ears")
 	_make_bus("Bunker", "Ears")
-	_make_bus("UI", "Master")
+	_make_bus("Blast", "World")
+	_make_bus("BlastSyn", "World")
+	_make_bus("BlastSmp", "World")
+	_make_bus("Ambience", "Duck")
+	_make_bus("Precursor", "Duck")
+	_make_bus("Rocket", "Duck")
+	for b: String in RangeAudio.BANDS:
+		_make_bus(b, "World")
+	_make_bus("Echo", "World")
+	# v2 review c2: the rolling roar on its own bus (SoundDrama ducks it and the echoes under the range
+	# destruction's clusters)
+	_make_bus("Roar", "World")
+	_make_bus("Harmonics", "Body")
+	_position_effects.clear()
+	for room_bus: String in ROOM_PAN:
+		_panned_bus(room_bus, "Bunker", float(ROOM_PAN[room_bus]))
+	for b in RangeAudio.BANDS.size():
+		var band := String(RangeAudio.BANDS[b])
+		var pan := float(RangeAudio.PAN[b])
+		_panned_bus(band + "_L", band, -pan)
+		_panned_bus(band + "_R", band, pan)
+	_lp_bands.clear()
+	for i in RangeAudio.BANDS.size():
+		var lpb := AudioEffectLowPassFilter.new()
+		lpb.cutoff_hz = [6250.0, 3000.0, 1200.0, 450.0][i]
+		lpb.resonance = 0.5
+		lpb.db = AudioEffectFilter.FILTER_24DB if i == 0 else AudioEffectFilter.FILTER_12DB
+		_lp_bands.append(lpb)
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(RangeAudio.BANDS[i]), lpb)
+	_lp_echo = AudioEffectLowPassFilter.new()
+	# (v2 review c1: the terrain echoes are pre-convolved and low-passed by path length offline)
+	_lp_echo.cutoff_hz = 4500.0
+	_lp_echo.resonance = 0.5
+	_lp_echo.db = AudioEffectFilter.FILTER_12DB
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Echo"), _lp_echo)
 	bus_ears = AudioServer.get_bus_index("Ears")
 	bus_blast = AudioServer.get_bus_index("Blast")
 	bus_world = AudioServer.get_bus_index("World")
 	bus_bunker = AudioServer.get_bus_index("Bunker")
+	# Subdue brittle highs on the glass recordings, counter and lamp.
+	# Keep their mid-band attacks distinct from the recording outside.
+	var pane := AudioEffectLowPassFilter.new()
+	pane.cutoff_hz = 5700.0
+	pane.resonance = 0.5
+	pane.db = AudioEffectFilter.FILTER_24DB
+	AudioServer.add_bus_effect(bus_bunker, pane)
+	_position_effects.append(pane)
 	bus_ui = AudioServer.get_bus_index("UI")
 	bus_smp = AudioServer.get_bus_index("BlastSmp")
 	eq_smp = AudioEffectEQ6.new()
@@ -611,9 +1158,21 @@ func _setup_buses() -> void:
 	lp_ears = AudioEffectLowPassFilter.new()
 	lp_ears.cutoff_hz = 20000.0
 	lp_ears.resonance = 0.5
-	lp_ears.db = AudioEffectFilter.FILTER_12DB
+	lp_ears.db = AudioEffectFilter.FILTER_24DB
 	AudioServer.add_bus_effect(bus_ears, lp_ears)
 	AudioServer.set_bus_effect_enabled(bus_ears, 0, false)
+	# Bus sliders step once per block. Interpolate time-varying trims
+	# between samples, especially on the heavy recorded front and roar.
+	_envelopes.clear()
+	for bus_name: String in ["Ears", "Body", "Tinnitus", "Bunker", "Harmonics",
+			"Window", "Desk", "Door", "Lamp", "Monitor", "Ambience", "Rocket",
+			"Duck", "BlastSmp", "Roar", "Echo"]:
+		var amp := AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus_name), amp)
+		_envelopes[bus_name] = amp
+	# One envelope, independent mixer instances. UI bypasses the link.
+	for name: String in ["Ears", "Body", "Tinnitus"]:
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(name), _link_amp)
 	lp_blast = AudioEffectLowPassFilter.new()
 	lp_blast.cutoff_hz = 8000.0
 	lp_blast.resonance = 0.5
@@ -632,6 +1191,14 @@ func _setup_buses() -> void:
 
 
 ## Creates (or reuses) a bus that sends to `send`; a bus can only send to a lower index.
+func _panned_bus(bus_name: String, send: String, amount: float) -> void:
+	_make_bus(bus_name, send)
+	var pan := AudioEffectPanner.new()
+	pan.pan = amount
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(bus_name), pan)
+	_position_effects.append(pan)
+
+
 func _make_bus(bus_name: String, send: String) -> void:
 	var idx := AudioServer.get_bus_index(bus_name)
 	if idx != -1 and idx <= AudioServer.get_bus_index(send):
@@ -680,14 +1247,14 @@ func _make_players() -> void:
 	for id: String in SMP_IDS:
 		_p[id] = _player("L_" + id, "Blast" if id == "smp_echo" else "BlastSmp", 1)
 	for id: String in BUNKER_IDS:
-		_p[id] = _player("L_" + id, "Bunker", 1)
-	_tinnitus = _player("Tinnitus", "Master", 1)
-	_tinnitus.stream = sounds["tinnitus"]
+		_p[id] = _player("L_" + id, "Window" if id in ["glass", "rattle"] else "Bunker", 1)
+	_tinnitus = _player("Tinnitus", "Tinnitus", 1)
+	_tinnitus.stream = SoundBank.stream("ears/tinnitus") if SoundBank.has("ears/tinnitus") else sounds["tinnitus"]
 	_vent = _player("Vent", "Bunker", 1)
 	_vent.stream = sounds["vent"]
 	_hum = _player("Hum", "Bunker", 1)
 	_hum.stream = sounds["hum"]
-	_whistle = _player("Whistle", "World", 1)
+	_whistle = _player("Whistle", "Rocket", 1)
 	_whistle.stream = sounds["whistle"]
 	for kind: String in UI_KINDS:
 		var u := _player("UI_" + kind, "UI", 3)
@@ -723,7 +1290,7 @@ func _player3d(pname: String, st: AudioStream) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	p.name = pname
 	p.stream = st
-	p.bus = "World"
+	p.bus = "Rocket"
 	# physical 1/r spreading (Godot's ATTENUATION_LOGARITHMIC is -20*ln(d/u), far too steep for km)
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.unit_size = 60.0
@@ -747,6 +1314,10 @@ func _process(delta: float) -> void:
 		_movie_silenced = true
 		stop_all()
 		set_ambience(false)
+		if drama:
+			drama.stop_everything()
+		if _meter_on:
+			print("AUDIO2 meter end max_gr=%.2f dB" % _meter_max_gr)
 		for c in get_children():
 			if c is AudioStreamPlayer:
 				(c as AudioStreamPlayer).stop()
@@ -768,6 +1339,15 @@ func _process(delta: float) -> void:
 	_refresh_pause()
 	var dt_game := 0.0 if _paused else delta * ts
 	_update_ambience(delta)
+	if drama and not _paused:
+		var tod := "noon"
+		if g:
+			var tv: Variant = g.get("tod")
+			var names: Variant = g.get("TOD_NAMES")
+			if tv != null and names is Array and int(tv) >= 0 and int(tv) < (names as Array).size():
+				tod = String((names as Array)[int(tv)])
+		drama.process_ambience(delta, tod)
+	_update_meter(delta)
 	# reap finished synthesis tasks (WorkerThreadPool requires every task to be waited for)
 	for i in range(_syn_pending.size() - 1, -1, -1):
 		var tid := _syn_pending[i]
@@ -788,6 +1368,10 @@ func _refresh_pause() -> void:
 	if is_setup:
 		_tinnitus.stream_paused = want
 		_whistle.stream_paused = want
+		if drama:
+			drama.set_paused(want)
+		if range_audio:
+			range_audio.set_paused(want)
 		_rocket_ign.stream_paused = want
 		_rocket_loop.stream_paused = want
 
@@ -798,12 +1382,18 @@ func _refresh_pause() -> void:
 ## The generic layers stay scheduled but never fire (their group is not the mode).
 func _start_sample(pl: Dictionary) -> void:
 	# front and tail start in the same frame (the tail file is silent up to its crossfade), so they
-	# stay sample-aligned at any time scale, through pause and forward jumps
+	# stay sample-aligned at any time scale, through pause and forward jumps; v2: both files start
+	# with `pre` s of silence and are started that much early (the onset is never cut)
+	_preroll = float(SoundBank.sample_entry(String(pl.get("id", ""))).get("preroll_s", 0.0))
+	var pre := _preroll
 	_add_ev(_t_shock, "smp_front", "", float(pl["front_db"]), 1.0)
+	_events[-1]["pre"] = pre
 	_add_ev(_t_shock + float(pl.get("tail_offset_s", 0.0)), "smp_tail", "", float(pl["tail_db"]), 1.0)
+	_events[-1]["pre"] = pre
 	var echo: Dictionary = pl.get("echo", {})
 	if not echo.is_empty():
 		_add_ev(_t_shock + float(echo["delay_s"]), "smp_echo", "", float(echo["db"]), 1.0)
+		_events[-1]["pre"] = pre
 		lp_blast.cutoff_hz = float(echo["lp_hz"])
 		reverb_blast.wet = 0.25
 	var rt: Dictionary = pl.get("rattle", {})
@@ -813,16 +1403,21 @@ func _start_sample(pl: Dictionary) -> void:
 	if not ext.is_empty() and _smp_stream.get("smp_ext") != null:
 		# t0_s is a time in the recording: re-timed against the tail's stream clock while it plays
 		# (slow motion plays the recording at pitch ts^0.3, not at the game's time scale)
-		_loops["smp_ext"] = {"t0": _t_shock + float(ext["t0_s"]), "t0_s": float(ext["t0_s"]),
-				"dur": float(ext["dur_s"]), "att": float(ext["att_s"]), "shape": 1.4, "db": float(ext["db"]),
+		_loops["smp_ext"] = {"t0": _t_shock + float(ext["t0_s"]), "t0_s": float(ext["t0_s"]) + pre,
+				"dur": float(ext["dur_s"]), "att": float(ext["att_s"]), "shape": float(ext.get("shape", 1.4)), "db": float(ext["db"]),
 				"pitch": float(ext["pitch"])}
 	for ev: Dictionary in _events:
 		if ev["id"] == "infra":
 			# megatons: the felt sub-bass thump stays, well under the recording
 			ev["db"] = float(ev["db"]) - 6.0
 	var eq: Array = pl.get("eq_db", [])
+	var flat := true
 	for i in mini(eq.size(), eq_smp.get_band_count()):
 		eq_smp.set_band_gain_db(i, float(eq[i]))
+		flat = flat and absf(float(eq[i])) < 0.3
+	# v2: a flat EQ6 is bypassed. Godot's EQ6 sums six band filters: even at 0 dB its phase spread
+	# regrows the peaks the recording was limited to (measured +2.7 dB at the master: limiter work)
+	AudioServer.set_bus_effect_enabled(bus_smp, 0, not flat)
 	pan_smp.pan = float(pl.get("pan", 0.0))
 	if log_events:
 		print("AUDIO sample %s: %.1f km (ref %.1f km) spl %.1f dB eff %.1f (ref %.1f) shadow %.2f -> %.1f LUFS, front %.1f dB, tail %+.1f dB, eq %s, echo %s, rattle %s, ext %s" % [
@@ -870,8 +1465,10 @@ func _add_ev(t: float, id: String, stream: String, db: float, pitch: float) -> v
 func _fire(ev: Dictionary, late: float, age: float) -> void:
 	var id: String = ev["id"]
 	var pl: AudioStreamPlayer = _p[id]
-	var st: AudioStream = null
-	if id.begins_with("blast_"):
+	var st: AudioStream = ev.get("st")
+	if st != null:
+		pass
+	elif id.begins_with("blast_"):
 		st = _syn_stream.get(id)
 	elif id.begins_with("smp_") or id == "rattle":
 		st = _smp_stream.get(id)
@@ -880,8 +1477,11 @@ func _fire(ev: Dictionary, late: float, age: float) -> void:
 	if st == null:
 		return
 	var pitch: float = ev["pitch"]
-	var pos := late * pitch
-	if pos > st.get_length() * 0.9:
+	var pre := float(ev.get("pre", 0.0))
+	var pos := maxf(pre + (late - pre) * pitch, 0.0)
+	if id == "smp_front" or id == "smp_tail":
+		pos = SoundBank.attack_offset(pre, late, pitch, _seek_target > -INF)
+	if pos >= st.get_length():
 		return   # the layer would already be over (forward jump): skip it
 	pl.stream = st
 	_base_pitch[id] = pitch
@@ -889,9 +1489,10 @@ func _fire(ev: Dictionary, late: float, age: float) -> void:
 	pl.volume_db = float(ev["db"])
 	pl.stream_paused = false
 	pl.play(pos)
-	event_log.append([age, id, ev["stream"], float(ev["db"]), pitch, late])
+	var late_t := late - float(ev.get("pre", 0.0))
+	event_log.append([age, id, ev["stream"], float(ev["db"]), pitch, late_t])
 	if log_events:
-		print("AUDIO ev t=%.2f %s (%s) %.1f dB pitch %.2f late %.3f" % [age, id, ev["stream"], float(ev["db"]), pitch, late])
+		print("AUDIO ev t=%.4f %s (%s) %.1f dB pitch %.2f late %.4f" % [age, id, ev["stream"], float(ev["db"]), pitch, late_t])
 
 
 func _update_loops(age: float, allow_start: bool) -> void:
@@ -917,43 +1518,65 @@ func _update_loops(age: float, allow_start: bool) -> void:
 func _update_ears(age: float) -> void:
 	if not _mf_on:
 		_set_muffle(0.0)
-		return
-	var x := age - (_t_shock + 0.1)
-	var a := 0.0
-	if x >= 0.0 and x < _mf_rec:
-		a = clampf(x / 0.06, 0.0, 1.0) * (1.0 - smoothstep(0.0, 1.0, x / _mf_rec))
-	_set_muffle(a)
-	var xt := age - (_t_shock + 0.08)
-	var gt := 0.0
-	if xt >= 0.0:
-		gt = clampf(xt / 0.35, 0.0, 1.0)
-		if xt > 1.2:
-			gt *= exp(-(xt - 1.2) / _tin_tau)
-	if gt < 0.002:
 		if _tinnitus.playing:
 			_tinnitus.stop()
 		return
-	_tinnitus.volume_db = _tin_db + linear_to_db(gt)
+	# muffle: down in MUFFLE_ATTACK s from MUFFLE_DELAY s after the arrival (the concussion cut),
+	# held, then f(t) = f_min (20k / f_min)^(1 - e^(-3t/T))
+	var x := age - (_t_shock + MUFFLE_DELAY)
+	var a := 0.0
+	# Warm the open filter during the quiet just before the front. A cold
+	# low-pass inserted at full amplitude can create a second sharp edge.
+	var warm := x >= -MUFFLE_DELAY - 0.08 and x <= 0.0
+	if x >= 0.0:
+		if x < MUFFLE_ATTACK:
+			a = x / MUFFLE_ATTACK
+		elif x < MUFFLE_ATTACK + _mf_hold:
+			a = 1.0
+		else:
+			var tr := x - MUFFLE_ATTACK - _mf_hold
+			a = exp(-3.0 * tr / _mf_rec)
+			if a < 0.05:
+				a = 0.0     # back above ~17 kHz: recovered (R5: f(T) = f_min (20k/f_min)^0.95)
+	_set_muffle(a, smoothstep(0.0, MUFFLE_DIP_IN, x), warm)
+	# tinnitus: attack 0.35 s from t_shock + 0.08, hold 0.8 s, decay tau; -6 dB once the hearing
+	# is back above 4 kHz (the outside world masks it again)
+	var xt := age - (_t_shock + 0.08)
+	var gt := 0.0
+	if xt >= 0.0 and tinnitus_enabled:
+		gt = clampf(xt / 0.35, 0.0, 1.0)
+		if xt > 1.15:
+			gt *= exp(-(xt - 1.15) / _tin_tau)
+		var fc := lp_ears.cutoff_hz if _muffle > 0.0 else 20000.0
+		gt *= lerpf(1.0, 0.5, smoothstep(3000.0, 5000.0, fc)) if xt > 0.5 else 1.0
+	if gt < 0.003:
+		if _tinnitus.playing:
+			_tinnitus.stop()
+		return
+	_tinnitus.volume_db = SoundBank.vol("ears/tinnitus", _tin_db) + linear_to_db(gt) if SoundBank.has("ears/tinnitus") \
+			else _tin_db + linear_to_db(gt)
 	if not _tinnitus.playing:
 		_tinnitus.stream_paused = false
-		_tinnitus.play()
+		_tinnitus.play(fposmod(xt, maxf(_tinnitus.stream.get_length(), 0.001)))
 
 
-func _set_muffle(a: float) -> void:
+func _set_muffle(a: float, dip_in := 1.0, warm := false) -> void:
 	if bus_ears < 0:
 		return
 	if a <= 0.001:
-		if _muffle > 0.0:
-			AudioServer.set_bus_effect_enabled(bus_ears, 0, false)
-			AudioServer.set_bus_volume_db(bus_ears, 0.0)
+		_dip_db = 0.0
+		_body_db = 0.0
+		if _muffle > 0.0 or warm != AudioServer.is_bus_effect_enabled(bus_ears, 0):
 			lp_ears.cutoff_hz = 20000.0
+			AudioServer.set_bus_effect_enabled(bus_ears, 0, warm)
 		_muffle = 0.0
 		return
-	if _muffle <= 0.0:
+	if _muffle <= 0.0 and not AudioServer.is_bus_effect_enabled(bus_ears, 0):
 		AudioServer.set_bus_effect_enabled(bus_ears, 0, true)
 	_muffle = a
 	lp_ears.cutoff_hz = exp(lerpf(log(20000.0), log(_mf_min), a))
-	AudioServer.set_bus_volume_db(bus_ears, _mf_dip * a)
+	_dip_db = _mf_dip * minf(a * 1.5, 1.0) * dip_in
+	_body_db = _mf_body * a
 
 
 func _update_amb_mod(age: float) -> void:
@@ -1057,6 +1680,7 @@ func _update_whistle(delta: float, dt_game: float, ts: float) -> void:
 
 
 func _stop_layers() -> void:
+	_observation.cancel()
 	for id: String in _p:
 		var pl: AudioStreamPlayer = _p[id]
 		pl.stop()
@@ -1068,7 +1692,6 @@ func _stop_layers() -> void:
 	_set_muffle(0.0)
 	if bus_ears >= 0:
 		AudioServer.set_bus_effect_enabled(bus_ears, 0, false)
-		AudioServer.set_bus_volume_db(bus_ears, 0.0)
 
 
 # =============================================================================== helpers
@@ -1137,6 +1760,8 @@ func _slow_factor(ts: float) -> float:
 
 
 func _listener_pos() -> Vector3:
+	if _audio_listener and _audio_listener.is_current():
+		return _listener
 	if is_inside_tree():
 		var cam := get_viewport().get_camera_3d()
 		if cam:
@@ -1178,6 +1803,53 @@ func _e_comp(pitch: float) -> float:
 	return 10.0 * _log10(pitch)
 
 
+## The arrival's loudness target (max momentary LUFS): the recording's plan, else the same map
+## from the peak overpressure.
+func _arrival_lufs(sample: bool) -> float:
+	if sample and _smp_plan.has("lufs"):
+		return float(_smp_plan["lufs"])
+	return SoundBank.lufs_for_psi(_psi, _w)
+
+
+## Plays a v1 event with a v2 bank layer instead of its synthesized stream, at a loudness target.
+func _v2_asset(ev: Dictionary, asset: String, lufs: float) -> void:
+	if not SoundBank.has(asset):
+		return
+	ev["st"] = SoundBank.stream(asset)
+	ev["pre"] = SoundBank.pre_roll(asset)
+	ev["db"] = SoundBank.vol(asset, lufs)
+
+
+## Pre-limiter peak meter (--audio_meter or a movie render): prints the estimated limiter gain
+## reduction every 0.5 s while it is above 0.1 dB, and its maximum at the end.
+func _update_meter(delta: float) -> void:
+	if _capture == null:
+		return
+	var n := _capture.get_frames_available()
+	if n > 0:
+		var buf := _capture.get_buffer(n)
+		var before := _meter_peak
+		for i in n:
+			var v := buf[i]
+			var peak := maxf(absf(v.x), absf(v.y))
+			if peak > _meter_peak:
+				_meter_peak = peak
+				_meter_offset = i - n
+		if _meter_peak > before:
+			_meter_frame = Engine.get_process_frames()
+	_meter_t += delta
+	if _meter_t >= 0.5:
+		var pk := linear_to_db(maxf(_meter_peak, 1.0e-9))
+		var gr := maxf(pk - limiter.ceiling_db, 0.0)
+		_meter_max_gr = maxf(_meter_max_gr, gr)
+		if _meter_on and gr > 0.1:
+			print("AUDIO2 meter frame=%d peak=%.2f dBFS gr=%.2f dB" % [Engine.get_process_frames(), pk, gr])
+			if gr > 1.5:
+				print("AUDIO2 crest frame=%d offset_samples=%d" % [_meter_frame, _meter_offset])
+		_meter_peak = 0.0
+		_meter_t = 0.0
+
+
 ## Debug summary of the scheduled soundtrack (for tests and the lead's logs).
 func describe() -> String:
 	var s := "AUDIO plan W=%s kt d=%.0f m psi=%.4f lvl=%.1f dB cutoff=%.0f Hz t_shock=%.2f s" % [
@@ -1188,5 +1860,8 @@ func describe() -> String:
 		var lp: Dictionary = _loops[id]
 		s += "\n  loop %-6s t0=%7.2f dur=%6.1f  %6.1f dB  pitch %.2f" % [id, lp["t0"], lp["dur"], lp["db"], lp["pitch"]]
 	if _mf_on:
-		s += "\n  ears: muffle to %.0f Hz %.1f dB for %.1f s, tinnitus %.1f dB tau %.1f s" % [_mf_min, _mf_dip, _mf_rec, _tin_db, _tin_tau]
+		s += "\n  ears: muffle to %.0f Hz %.1f dB hold %.2f s, recovery %.1f s, tinnitus %.1f LUFS tau %.1f s%s" % [
+				_mf_min, _mf_dip, _mf_hold, _mf_rec, _tin_db, _tin_tau, "" if tinnitus_enabled else " (off)"]
+	if drama:
+		s += "\n" + drama.describe()
 	return s

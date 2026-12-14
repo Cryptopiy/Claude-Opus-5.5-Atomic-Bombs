@@ -1,0 +1,36 @@
+{
+	"_note": "v2 art overrides for Castle Bravo (15 Mt surface burst on the Bikini reef, 06:45 local, sun about -8 deg), merged over the bombs.json profile. Sizes and timings (top_keys, cap_d_keys, fireball_r_m, cloud_top_m, cap_radius_m, stem_radius_m, crater) are untouched. Review c1 b18 + SYNTHESIS section 3. Condensation heights/times from research_values key_timings (Castle Project 9.1 sec. 6.1). Verified on 960x540 renders (zoom/near/bunker, predawn) in docs/v2/tmp/tune/castle_bravo.",
+
+	"_why_tod": "c1 sev3: 'dawn' has the sun up (grey-blue daylight sky by 60 s, sunlit sand, a cap lit white from the right). Bravo fired ~30 min before sunrise (sun about -8 deg): deep-blue twilight. Predawn renders: dark crimson sky around the ball at 25-45 s, twilight with stars after. NOTE: tools/review_set.py and tools/review_args.py read tod_hist from bombs.json only, so the review must pass --tods predawn until they read this file.",
+	"tod_hist": "predawn",
+
+	"_why_ball": "c1 sev3: a smooth pale sphere at 25 s with painted mottling, dissolved into a cotton cap by 60 s. Refs (rocket-trails photo): a boiling cauliflower. Larger limb displacement with more cells, mottling kept to ~70 s (lumpy ball at 25-45 s in the renders). The early dome (0.1-1.5 s) needs the S2b time gate on the limb displacement to stay crisp. The ball stays opaque through 45 s ('45 s: rings plus 2 ice caps' around a glowing ball) and is gone by ~62 s, because the head is capped at the ball size while the ball is opaque and the measured cap is already 11.6 km wide at 60 s (the c1 proposal [45,90] would shrink it to ~8 km). Brightness 1.5 -> 1.2 (synthesis).",
+	"fireball_noise": 0.2,
+	"fireball_noise_scale": 6.0,
+	"mottle_t2": 25.0,
+	"fb_fade_s": [42.0, 62.0],
+	"fireball_brightness": 1.2,
+
+	"_why_head_appear": "The cloud head condenses out of the ball as the ball fades (46-70 s, overlapping fb_fade_s 42-62; no gap at 52 s in the bunker render). Side effect wanted: rings_state pushes every ring below the head centre under the head bottom once the head density passes 0.05, which put rings 1 and 2 on one plane in c1. With the head appearing at ~47 s, the two low rings stay at their documented heights (crossing the ball, which occludes their far half) and are gone before the clamp starts.",
+	"head_appear_s": [46.0, 70.0],
+
+	"_why_rings": "c1 sev3: 2 discs (rings 1 and 2 merged), nothing after 60 s. Documented (Castle 9.1 sec. 6.1): rings at ~3-4 km and ~5 km at 0.35-0.9 min, ring 3 at 8-9.7 km, the 3rd ice cap 14 -> 20 km wide at 6-7.6 km (1.0-1.6 min), ring 4 dragged 9 -> 16 km (1.0-2.5 min). [t_on, life, y, r, half_thickness, opacity]. Rings 1 and 2: 17-46.6 s at 3.7-4.3 and 5.2-6.1 km, crossing the lower half of the ball. Ring 3: 23-60 s, 9.6 -> 11.8 km, always above the ball centre (no clamp pop): a disc just over the ball top at 25 s, crossing its upper part at 35-55 s (NOAA photo: 3 discs at 25-35 s). Ring 4: clamped under the cap bottom from 50 s (6.9 km at 60 s, 14-17 km wide: the 3rd ice cap), separates at ~77 s and rises to ~11 km (120 s) / 12 km (end 165 s) around the stem; opacity 0.22 because the sheet shader lights it as a bright white saucer (0.7 read as CG).",
+	"ring_list": [
+		[17.0, 18.5, 3500.0, 4500.0, 50.0],
+		[21.0, 16.0, 5000.0, 5500.0, 50.0],
+		[23.0, 23.0, 9500.0, 7000.0, 55.0],
+		[50.0, 72.0, 9800.0, 8000.0, 70.0, 0.22]
+	],
+
+	"_why_ice_cap": "c1 sev2: a fuzzy sombrero brim wider than the cap at 60-120 s. r_rel 0.9 and lift 0 keep the lens inside the ball/cap (no brim in any render at 35-120 s); it is gone by ~99 s. The documented draped ice caps (undersides 6-7 km, 9-14 km wide) cannot be drawn with the single lens: needs the draped multi-sheet ice cap [code].",
+	"ice_cap": {"t_on": 0.04, "dur": 0.08, "opacity": 0.6, "r_rel": 0.9, "lift": 0.0},
+
+	"_why_cap": "c1 sev2: generic cotton pom-pom cap. Bigger, sharper lobes (synthesis); head_noise_amp 0.42, not 0.55, which threw detached puffs off the rim at 90-420 s. Thickness/width from the dossier (60 s: top 14.3, underside ~7, 11.6 km wide -> 0.63 gives a 7.0 km underside; 240 s: 34/16/44 -> 0.41). The keys bind only while the cap is small: held at 0.75 to 45 s so the ball centre (top_keys minus half) does not jump up; later values do not bind (cap_half 8 km is the tighter limit), kept for the S8 code.",
+	"cap_aspect_keys": [[1.0, 0.75], [45.0, 0.75], [60.0, 0.63], [120.0, 0.55], [240.0, 0.40], [420.0, 0.28], [600.0, 0.22]],
+	"head_noise_amp": 0.42,
+	"billow_sharp": 1.6,
+
+	"_why_stem": "c1 sev2: corkscrew rope stem ending in a flat chimney block under the cap. Less meander (default 0.35 is a corkscrew) and a smaller top flare: straight dark stem that frays into the cap underside at 240-420 s.",
+	"stem_wobble": 0.15,
+	"stem_top_flare": 1.0
+}

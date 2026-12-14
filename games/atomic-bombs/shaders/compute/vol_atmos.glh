@@ -1,0 +1,73 @@
+// GLSL twin of shaders/atmos.gdshaderinc for the compute passes (aerial perspective of the volume).
+// World positions: local + P.origin.xyz. Must stay in sync with atmos.gdshaderinc.
+
+const float ATM_GROUND_Y = -22.0;
+const float ATM_FB_RADIANCE = 3.0;
+
+float atm_layer_od(vec3 a, vec3 b, float sigma0, float H) {
+	float L = length(b - a);
+	float ha = max(a.y - ATM_GROUND_Y, 0.0);
+	float hb = max(b.y - ATM_GROUND_Y, 0.0);
+	float dh = hb - ha;
+	float ea = exp(-ha / H);
+	if (abs(dh) < 1.0) {
+		return sigma0 * ea * L;
+	}
+	float eb = exp(-hb / H);
+	return sigma0 * L * H * (ea - eb) / dh;
+}
+
+float atm_humidity() {
+	return clamp((2200.0 - P.fog.y) / 800.0, 0.0, 1.0);
+}
+
+vec3 atm_haze_color(vec3 v) {
+	float mu = max(dot(v, normalize(P.sun_dir.xyz)), 0.0);
+	float sun_k = pow(mu, 6.0) * 0.8 + pow(mu, 40.0) * 1.5;
+	return (P.fog_color.rgb + P.fog_sun.rgb * sun_k) * P.fog_color.w;
+}
+
+vec3 atm_fireball_tint(vec3 cam_w, vec3 fb_w) {
+	vec3 c = pow(max(P.fireball_color.rgb, vec3(0.0)), vec3(2.2));
+	float od_r = atm_layer_od(cam_w, fb_w, P.fog.z, 8000.0);
+	vec3 tr = exp(-2.0 * od_r * vec3(0.43, 1.0, 2.45)) * c;
+	return tr / max(dot(tr, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+}
+
+vec3 atm_fireball_glow(vec3 cam_w, vec3 v, float near_w) {
+	if (P.fireball_color.w <= 0.0 || P.fireball_local.w <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 fb_w = P.fireball_local.xyz + P.origin.xyz;
+	vec3 to = fb_w - cam_w;
+	float D = max(length(to), 1.0);
+	vec3 fd = to / D;
+	float ang_r = asin(clamp(P.fireball_local.w / D, 1e-5, 0.999));
+	float ang = 2.0 * asin(clamp(0.5 * length(v - fd), 0.0, 1.0));
+	float x = max(ang - ang_r, 0.0) / ang_r;
+	float hum = atm_humidity();
+	float near_f = exp(-x / (0.55 + 0.35 * hum));
+	float aur = 1.0 / ((1.0 + x) * (1.0 + x));
+	float wide = exp(-ang / 0.25);
+	float rel = near_w * 0.03 * (0.7 + 0.9 * hum) * near_f
+			+ 0.012 * (0.6 + 1.2 * hum) * aur
+			+ 0.0003 * (0.5 + 1.5 * hum) * wide;
+	return atm_fireball_tint(cam_w, fb_w) * (P.fireball_color.w * ATM_FB_RADIANCE * rel);
+}
+
+// vec4(fog colour (exposed), fog amount 0..1) for the segment camera -> point (local coordinates)
+vec4 atm_fog_local(vec3 cam_l, vec3 p_l) {
+	vec3 cam_w = cam_l + P.origin.xyz;
+	vec3 p_w = p_l + P.origin.xyz;
+	float od = atm_layer_od(cam_w, p_w, P.fog.x, P.fog.y) + atm_layer_od(cam_w, p_w, P.fog.z, 8000.0);
+	float amount = 1.0 - exp(-od);
+	vec3 v = normalize(p_w - cam_w);
+	vec3 col = atm_haze_color(v);
+	if (P.fireball_color.w > 0.0) {
+		float dp = length(p_w - cam_w);
+		float dfb = length(P.fireball_local.xyz + P.origin.xyz - cam_w);
+		float near_w = smoothstep(dfb - 4.0 * P.fireball_local.w, dfb - 0.5 * P.fireball_local.w, dp);
+		col += atm_fireball_glow(cam_w, v, near_w);
+	}
+	return vec4(col * P.sun_light.w, amount);
+}

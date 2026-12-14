@@ -16,7 +16,7 @@ var kind: int
 var w_kt := 1.0
 var hob := 0.0               # height of burst (m), negative = depth
 var nuclear := true
-var conventional := false    # HE (Kingery-Bulmash blast scaling)
+var conventional := false    # HE (TNT charge: v1 HE curve, Kingery-Bulmash wind)
 var surface := false         # fireball touches the ground (surface/tower/contact)
 var humid_site := false      # Pacific/tropical test site (higher cloud tops)
 var charge_kg := 0.0
@@ -42,6 +42,42 @@ var wilson_r := 0.0
 var wilson_t := 0.0
 var wilson_t0 := 0.0
 var emission_scale := 3000.0
+var ground_nonideal := false  # heat-absorbing ground (desert sand): a blast precursor can form
+var skirt_r3 := 0.0           # 3-psi ground range (m) for the dust skirt, once per profile (_derive)
+
+
+static var _v2_cache := {}
+
+
+## The v2 per-bomb overrides (keys starting with "_" are comments and are ignored).
+static func load_v2_overrides(id: String) -> Dictionary:
+	if id == "":
+		return {}
+	var overlay := Args.get_str("profile_overlay")
+	var key := overlay.path_join(id) if not overlay.is_empty() else id
+	if _v2_cache.has(key):
+		return _v2_cache[key]
+	var out := {}
+	var dirs := ["res://data/profiles_v2"]
+	if not overlay.is_empty():
+		dirs.append(overlay)
+	for folder: String in dirs:
+		var path := folder.path_join(id + ".json")
+		if not FileAccess.file_exists(path):
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			push_error("Cannot read profile " + path)
+			continue
+		var parsed: Variant = JSON.parse_string(f.get_as_text())
+		if parsed is Dictionary:
+			for k in parsed:
+				if not String(k).begins_with("_"):
+					out[k] = parsed[k]
+		else:
+			push_error("profiles_v2: cannot parse " + path)
+	_v2_cache[key] = out
+	return out
 
 
 static func kind_from_string(s: String) -> int:
@@ -51,7 +87,12 @@ static func kind_from_string(s: String) -> int:
 
 func _init(b: Dictionary) -> void:
 	bomb = b
-	art = b.get("profile", {})
+	art = b.get("profile", {}).duplicate()
+	# v2 per-bomb tuning: data/profiles_v2/<id>.json overrides the generated profile (one file per
+	# bomb, so the per-bomb art passes never touch the same file)
+	var ov := load_v2_overrides(String(b.get("id", "")))
+	for k in ov:
+		art[k] = ov[k]
 	kind = kind_from_string(String(b.get("burst_type", "NUCLEAR_AIR")))
 	w_kt = float(b.get("yield_kt", 1.0))
 	hob = float(b.get("burst_height_m", 0.0))
@@ -67,7 +108,19 @@ func a(key: String, def: Variant) -> Variant:
 	return art.get(key, def)
 
 
+## Optional art tracks use scene time. They never integrate from a previous
+## frame, even when seeking back. Track times are strictly increasing.
+func art_at(key: String, t: float, fallback: float) -> float:
+	var track: Array = art.get(key + "_keys", [])
+	if track.is_empty():
+		return float(art.get(key, fallback))
+	return _keys_lin(track, t)
+
+
 func _derive() -> void:
+	# build BlastPhysics' lazy tables here, on the thread that creates the profile (the main thread in
+	# the game), so later calls from worker threads only read them (review cycle 4 #6)
+	BlastPhysics.warm_up()
 	tmin = BlastPhysics.t_min(w_kt)
 	t2 = BlastPhysics.t_second_max(w_kt)
 	t_fb_max = BlastPhysics.t_fireball_max(w_kt)
@@ -99,13 +152,26 @@ func _derive() -> void:
 	cloud_top = float(a("cloud_top_m", BlastPhysics.cloud_top(w_kt, humid_site)))
 	cap_r = float(a("cap_radius_m", BlastPhysics.cloud_cap_radius(w_kt)))
 	cap_half = float(a("cap_half_m", clampf(cloud_top * 0.2, 12.0, 14000.0)))
-	t_stab = float(a("t_stab_s", BlastPhysics.cloud_stabilization_time(w_kt)))
-	rise_tau = float(a("rise_tau_s", t_stab / 3.0))
+	if art.has("t_stab_s") or not nuclear:
+		# art timeline set per bomb (or HE: the v1 180 s timeline); rise keeps the v1 art relation
+		t_stab = float(a("t_stab_s", 180.0))
+		rise_tau = float(a("rise_tau_s", t_stab / 3.0))
+	else:
+		# physics v2: H(t) = H_top tanh(t / tau_r), tau_r = 121 s (W/1 Mt)^0.1 (G&D Table 2.12),
+		# stabilisation 5 tau_r (~10 min at 1 Mt, G&D s2.15)
+		rise_tau = float(a("rise_tau_s", BlastPhysics.cloud_rise_tau(w_kt)))
+		t_stab = BlastPhysics.cloud_stabilization_time(w_kt)
 	stem_r = float(a("stem_radius_m", BlastPhysics.stem_radius(w_kt) * (cap_r / BlastPhysics.cloud_cap_radius(w_kt))))
 	dusty = hob < BlastPhysics.dust_height_threshold(w_kt) * 1.3
 	if nuclear:
-		crater_r = BlastPhysics.crater_radius_nuclear(w_kt) * float(a("crater_scale", 1.0))
-		crater_depth = BlastPhysics.crater_depth_nuclear(w_kt) * float(a("crater_scale", 1.0))
+		# physics v2: apparent crater shrinks as exp(-h_s / 15 ft) with the scaled burst height (G&D Fig
+		# 6.72a; air bursts make no crater, s2.21); bursts below ground use the contact value. Medium
+		# (BlastPhysics.CRATER_MEDIA): wet soil under water (saturated lagoon sediment), dry soil
+		# otherwise; profile/art key "crater_medium". (Bikini BAKER: G&D 1964 s6.45 measured a
+		# depression ~2,000 ft across and up to 32 ft deep - a per-bomb art override, crater_r_m.)
+		var medium := String(a("crater_medium", "wet_soil" if kind == Kind.NUCLEAR_UNDERWATER else "dry_soil"))
+		crater_r = BlastPhysics.crater_radius_hob(w_kt, hob, medium) * float(a("crater_scale", 1.0))
+		crater_depth = BlastPhysics.crater_depth_hob(w_kt, hob, medium) * float(a("crater_scale", 1.0))
 	else:
 		crater_r = BlastPhysics.crater_diameter_conventional(w_kt * 1000.0) * 0.5 * float(a("crater_scale", 1.0))
 		crater_depth = crater_r * 0.6
@@ -113,10 +179,19 @@ func _derive() -> void:
 		crater_r = float(art["crater_r_m"])
 	if art.has("crater_depth_m"):
 		crater_depth = float(art["crater_depth_m"])
+	# thermally non-ideal (heat-absorbing) ground for the blast precursor (G&D Table 3.83): the desert
+	# range everywhere except over water (underwater bursts); art/profile key "ground_nonideal"
+	ground_nonideal = bool(a("ground_nonideal", nuclear and kind != Kind.NUCLEAR_UNDERWATER))
 	wilson_r = BlastPhysics.wilson_radius(w_kt)
 	wilson_t = BlastPhysics.wilson_duration(w_kt)
 	wilson_t0 = BlastPhysics.wilson_time(w_kt)
 	emission_scale = float(a("emission", 1600.0 if nuclear else 160.0))
+	# 3-psi ground range of the dust skirt at the actual burst height (blast yield), computed once here
+	# and only when the art key skirt_max_r does not override it (review cycle 2: skirt_state evaluated
+	# radius_for_pressure_hob, ~0.4 ms, on every frame)
+	if not art.has("skirt_max_r") and not is_column_kind():
+		var wb := blast_yield()
+		skirt_r3 = BlastPhysics.radius_for_pressure(wb, 3.0, surface, true) if conventional else BlastPhysics.radius_for_pressure_hob(wb, 3.0, hob)
 
 
 # ------------------------------------------------------------------ fireball
@@ -138,8 +213,9 @@ func fireball_state(t: float) -> Dictionary:
 	elif art.has("fb_cool_s"):
 		var cw: Array = art["fb_cool_s"]
 		temp *= lerpf(1.0, 0.7, smoothstep(float(cw[0]), float(cw[1]), t))
-	else:
-		temp *= lerpf(1.0, 0.8, smoothstep(3.0 * t2, 12.0 * t2, t))
+	# no generic art cooling: the radiating temperature of BlastPhysics reaches ~1400 K at ~65 t2,
+	# in line with Glasstone 2.05 (a 1 Mt ball stops glowing after about a minute, ~69 t2); the
+	# former x0.8 from 3 to 12 t2 ended the incandescence about twice too early (c1 Trinity)
 	st["radius"] = r
 	st["temp"] = temp
 	# the ball IS the base of the rising head (same centre): no stacked "egg" of two spheres.
@@ -182,23 +258,41 @@ func conventional_fb_duration() -> float:
 
 
 func _conventional_fireball(t: float) -> Dictionary:
-	var st := {"center_y": maxf(hob, 0.0), "radius": 0.0, "temp": 0.0, "opacity": 0.0, "emis": 0.0, "mottle": 0.0, "squash": 1.0, "skin": 0.0}
-	var fae := float(a("fae_delay", 0.0))
+	var st := {"center_y": maxf(hob, 0.0), "radius": 0.0, "temp": 0.0, "opacity": 0.0, "emis": 0.0, "mottle": 0.0, "squash": 1.0, "skin": 0.0, "aerosol": 0.0}
+	var sq := float(a("fireball_squash", 0.85 if kind != Kind.THERMOBARIC else 0.75))
+	var fae := fae_delay()
+	# thermobaric two-phase event (c1 FOAB): the dispersal charge spreads a grey, non-glowing fuel
+	# aerosol pancake (fae_aerosol = [radius m, half thickness m], on the ground) that ignites as a
+	# whole at fae_delay: the ignition front sweeps the cloud from its centre in fae_ignite_s, then
+	# the flame swells from the pancake to the fireball size and shape (fb_grow_s)
+	var r_a := 0.0
+	var h_a := 0.0
 	if fae > 0.0:
+		var ar: Array = a("fae_aerosol", [r_fb_max * 0.85, 6.0])
+		r_a = float(ar[0])
+		h_a = float(ar[1])
 		if t < fae:
+			var gd := 1.0 - exp(-3.0 * t / fae)
+			st["radius"] = r_a * (0.15 + 0.85 * gd)
+			st["squash"] = clampf(h_a / maxf(float(st["radius"]), 1.0), 0.04, 1.0)
+			# ~0.9 of the pancake above the terrain (10-15 m visible thickness at h_a 6-8 m)
+			st["center_y"] = h_a * 0.8
+			st["opacity"] = clampf(t / (fae * 0.3), 0.0, 1.0) * float(a("fae_aerosol_opacity", 0.85))
+			st["aerosol"] = 0.7
 			return st
 		t -= fae
 	var dur := conventional_fb_duration()
 	var t_grow := float(a("fb_grow_s", minf(t_fb_max, dur * 0.3)))
 	var x := t / maxf(t_grow, 1e-4)
 	var grow := 1.0 - exp(-x * 2.5)
-	st["radius"] = r_fb_max * (0.25 + 0.75 * grow) * (1.0 + 0.12 * clampf((t - t_grow) / maxf(dur, 0.01), 0.0, 1.5))
+	var r0 := 0.25 if fae <= 0.0 else clampf(r_a / maxf(r_fb_max, 1.0), 0.25, 1.0)
+	st["radius"] = r_fb_max * (r0 + (1.0 - r0) * grow) * (1.0 + 0.12 * clampf((t - t_grow) / maxf(dur, 0.01), 0.0, 1.5))
 	var life := clampf(t / maxf(dur, 1e-3), 0.0, 1.6)
 	var t_peak := float(a("fb_temp_peak", 3000.0 if kind != Kind.THERMOBARIC else 2600.0))
 	if String(a("explosive", "tnt")) == "aluminized" and not art.has("fb_temp_peak"):
 		t_peak = 3300.0
-	# stays yellow-orange (>2200 K) for most of the burn, then the flame dies into soot (the shader
-	# fades the emission below ~1800 K, so the remnant turns into black smoke, not red paint)
+	# stays yellow-orange (>2200 K) for most of the burn, then the flame dies into soot; the shader
+	# keeps hot pockets inside the cooling flame (cell contrast), so it glows until it is gone
 	if kind == Kind.THERMOBARIC:
 		st["temp"] = lerpf(t_peak, 1550.0, smoothstep(0.12, 0.95, life))
 	else:
@@ -206,19 +300,65 @@ func _conventional_fireball(t: float) -> Dictionary:
 	st["opacity"] = clampf(1.0 - (life - 0.75) / 0.3, 0.0, 1.0)
 	st["emis"] = emission_scale * float(a("fireball_brightness", 1.0))
 	if fae > 0.0:
-		# whole-cloud ignition flash
-		st["emis"] = float(st["emis"]) * (1.0 + exp(-t / 0.1))
+		# whole-cloud ignition flash (x3 at ignition), the front sweeps the aerosol in fae_ignite_s
+		st["emis"] = float(st["emis"]) * (1.0 + 2.0 * exp(-t / 0.1))
+		var ign := float(a("fae_ignite_s", 0.06))
+		var front := -0.3 + 1.8 * t / maxf(ign, 1e-3)
+		# shader code: ignition front radius (lq units) + 1; 0 = no unburnt aerosol left
+		st["aerosol"] = front + 1.0 if front < 1.6 else 0.0
+		st["opacity"] = lerpf(float(a("fae_aerosol_opacity", 0.85)), float(st["opacity"]), smoothstep(0.0, ign, t))
 	st["mottle"] = 0.0
 	var sk0 := float(a("skin_start", 0.03 if kind != Kind.THERMOBARIC else 0.12))
 	st["skin"] = clampf((life - sk0) / 0.45, 0.0, 1.0) * float(a("skin", 1.0))
-	var sq := float(a("fireball_squash", 0.85 if kind != Kind.THERMOBARIC else 0.75))
-	# the flame sits ON the ground: ~45 % of the (squashed) ellipsoid is below the terrain, whose depth
-	# test cuts a flat base (cycle 3: squashed flames floated 10-20 m up like a saucer)
+	# the flame sits ON the ground: ~45 % of the (squashed) ellipsoid is below the terrain (cycle 3:
+	# squashed flames floated 10-20 m up like a saucer); its base dissolves into churned dust (shader)
 	var base_y := maxf(hob, 0.0) + float(st["radius"]) * sq * 0.45
+	if fae > 0.0:
+		# the burning pancake swells upward from the ground (the burnt gas expands several times
+		# within ~0.1-0.2 s), then grows on the flame's own time scale
+		var gs := smoothstep(0.0, 1.0, t / minf(t_grow * 0.3, 0.2))
+		sq = lerpf(clampf(h_a / maxf(r_a, 1.0), 0.04, 1.0), sq, gs)
+		base_y = lerpf(h_a * 0.8, maxf(hob, 0.0) + float(st["radius"]) * sq * 0.45, gs)
 	# the burning ball rises with (and into) the smoke head, late in its life
 	st["center_y"] = lerpf(base_y, head_center_eff(t), smoothstep(0.35, 1.2, life))
 	st["squash"] = sq
 	return st
+
+
+## Dispersal-to-ignition delay of a thermobaric (fuel-air) charge: the fuel cloud forms first and
+## ignites ~0.1-0.2 s later (c1 FOAB); 0 = a condensed charge that burns at once.
+func fae_delay() -> float:
+	return float(a("fae_delay", 0.15 if kind == Kind.THERMOBARIC else 0.0))
+
+
+## Surface roughness of a nuclear ball 0..1 (pure in age): bounded by the shock front it is smooth
+## (silhouette noise ~2-3 % of R); it turns lumpy as it cools, rises and becomes turbulent
+## (3..25 t2: ~0.4..3.5 s at 16 kt). fb_rough_t2 = [start, end] in units of t2.
+func fireball_roughness(t: float) -> float:
+	var rw: Array = a("fb_rough_t2", [3.0, 25.0])
+	return smoothstep(float(rw[0]) * t2, float(rw[1]) * t2, t)
+
+
+## Churn phase of an HE / FAE flame's flow noise (pure function of the age): one unit per turnover
+## time of the turbulent flame (flame_churn_s; default a quarter of the burn, 0.06-0.8 s: the lobes
+## of the large FAE / MOAB flames turn over within a fraction of a second, c1 FOAB review).
+func flame_phase(t: float) -> float:
+	if nuclear:
+		return 0.0
+	var tf := maxf(t - fae_delay(), 0.0)
+	var turn := float(a("flame_churn_s", clampf(conventional_fb_duration() * 0.25, 0.06, 0.8)))
+	return tf / maxf(turn, 0.01)
+
+
+## Weight 0..1 of the thermal minimum of a nuclear ball (pure in age): 1 up to 1.4 t_min, 0 from
+## 2 t_min. Only then the shader holds the ball well under white and darkens its blotches
+## (Trinity 16 ms, Brixner: a crisp dome with blotches); otherwise it is near white, the brightest
+## thing in the frame (no 'full Moon' at noon).
+func fireball_tmin_weight(t: float) -> float:
+	if not nuclear:
+		return 0.0
+	var tm := BlastPhysics.t_min(w_kt)
+	return 1.0 - smoothstep(1.4 * tm, 2.0 * tm, t)
 
 
 func _hidden_fireball(t: float) -> Dictionary:
@@ -369,8 +509,14 @@ func head_state(t: float) -> Dictionary:
 	st["radius"] = r
 	st["half"] = h
 	# vortex roll-up: by default complete at ~4 % of t_stab (a rolling torus by ~20 s for megatons)
-	st["torus"] = clampf((x - float(a("torus_x0", 0.008))) / float(a("torus_dx", 0.03)), 0.0, 1.0) * float(a("torus", 1.0))
-	st["density"] = appear * float(a("head_density", 1.0)) * (1.0 - clampf((x - float(a("dissipate_at", 6.0))) / 3.0, 0.0, 0.85))
+	var tor := float(a("torus", 1.0))
+	if nuclear:
+		# a nuclear cap that rolls up at all is a vortex ring: partial values (B61-12 0.5, Little Boy
+		# 0.7) left a lumpy ball halfway between the ellipsoid and the toroid (r1 review: 'pompom',
+		# 'round cauliflower ball'); the shape follows 1 - (1 - torus)^2 (0.5 -> 0.75, 0.7 -> 0.91)
+		tor = 1.0 - (1.0 - clampf(tor, 0.0, 1.0)) * (1.0 - clampf(tor, 0.0, 1.0))
+	st["torus"] = clampf((x - float(a("torus_x0", 0.008))) / float(a("torus_dx", 0.03)), 0.0, 1.0) * tor
+	st["density"] = appear * art_at("head_density", t, 1.0) * (1.0 - clampf((x - float(a("dissipate_at", 6.0))) / 3.0, 0.0, 0.85))
 	st["roll"] = float(a("roll", 2.2)) * (1.0 - exp(-x / 0.25))
 	st["col_mix"] = clampf((x - 0.04) / float(a("whiten_time", 0.5)), 0.0, 1.0)
 	if art.has("whiten_start_s"):
@@ -387,7 +533,8 @@ func head_state(t: float) -> Dictionary:
 	elif not nuclear and kind != Kind.CONVENTIONAL_BURIED:
 		var fs := fireball_state(t)
 		st["heat_temp"] = maxf(float(fs["temp"]), 900.0)
-		st["heat_glow"] = emission_scale * 0.4 * float(fs["opacity"])
+		# no glowing core before the fuel burns (thermobaric aerosol: temp 0)
+		st["heat_glow"] = emission_scale * 0.4 * float(fs["opacity"]) * smoothstep(1000.0, 1400.0, float(fs["temp"]))
 	return st
 
 
@@ -400,9 +547,9 @@ func stem_state(t: float) -> Dictionary:
 		return st
 	if is_column_kind():
 		return _column_stem(t, st)
-	var dens := float(a("stem_density", 0.9 if (surface or dusty) else 0.35))
+	var dens := art_at("stem_density", t, 0.9 if (surface or dusty) else 0.35)
 	if dens <= 0.0:
-		return st
+		return _trail_stem(t, st)
 	var hs := head_state(t)
 	var head_bottom: float = float(hs["center_y"]) - float(hs["half"]) * 0.5
 	var t_start := float(a("stem_delay", 0.0))
@@ -436,18 +583,57 @@ func stem_state(t: float) -> Dictionary:
 	st["bottom"] = -5.0
 	st["top"] = maxf(top, 0.0)
 	st["radius"] = minf(lerpf(maxf(r_fb_max * 0.35, stem_r * 0.35), stem_r, sqrt(rx)),
-		float(hs["radius"]) * float(a("stem_cap_ratio", 0.3)))
+		float(hs["radius"]) * art_at("stem_cap_ratio", t, 0.3))
 	st["density"] = dens * fade_late * (1.0 if wake_on else dust_ramp)
 	if art.has("stem_fade_s"):
+		# v2 (c1: Trinity's stem vanished by 420 s and left an isolated cumulus): the stem disperses
+		# (wider, thinner) but never disappears while the cloud is in view (task 5.4)
 		var sf: Array = art["stem_fade_s"]
-		st["density"] = float(st["density"]) * (1.0 - smoothstep(float(sf[0]), float(sf[1]), t))
+		var fk := smoothstep(float(sf[0]), float(sf[1]), t)
+		st["density"] = float(st["density"]) * lerpf(1.0, float(a("stem_fade_floor", 0.3)), fk)
+		st["radius"] = float(st["radius"]) * (1.0 + 0.35 * fk)
 	st["front"] = maxf(rising, 0.0) if t >= t_start else -1.0e4
 	st["wake_bottom"] = wake_bottom
-	st["wake"] = wake * clampf((t - t_fb_max) / maxf(t_fb_max * 4.0, 0.5), 0.0, 1.0) if wake_on else 0.0
+	var window: Array = art.get("wake_ramp_s", [])
+	var start := float(window[0]) if window.size() >= 2 else t_fb_max
+	var span := float(window[1]) - start if window.size() >= 2 else maxf(t_fb_max * 4.0, 0.5)
+	st["wake"] = art_at("stem_wake", t, wake) * clampf((t - start) / maxf(span, 0.05), 0.0, 1.0) if wake_on else 0.0
 	st["dust_ramp"] = dust_ramp
-	st["flare"] = float(a("stem_flare", 1.6 if (surface or dusty) else 1.3))
-	st["waist"] = float(a("stem_waist", 0.3))
+	st["flare"] = art_at("stem_flare", t, 1.6 if (surface or dusty) else 1.3)
+	st["waist"] = art_at("stem_waist", t, 0.3)
 	st["rise"] = avg_speed * 0.4
+	return st
+
+
+## A ground-coupled cloud without a stem of its own (MOAB-type HE thermals, stem_density 0) still
+## leaves a dirty trail: dust and smoke dragged up behind the thermal once it lifts off the ground,
+## thin and ragged, widening and thinning with time (c1 review: free cumulus over clean ground).
+func _trail_stem(t: float, st: Dictionary) -> Dictionary:
+	var amt := float(a("trail", 0.14 if (surface or dusty) else 0.0))
+	if amt <= 0.0:
+		return st
+	var hs := head_state(t)
+	var hr: float = hs["radius"]
+	var hh: float = hs["half"]
+	if hr <= 0.0 or float(hs["density"]) < 0.01:
+		return st
+	var hc: float = hs["center_y"]
+	# only once the head has lifted off the ground (before that the cloud stands on its own foot)
+	var lift := smoothstep(0.0, hh * 0.8, hc - hh)
+	if lift <= 0.0:
+		return st
+	var decay := 1.0 - 0.6 * smoothstep(t_stab * 0.5, t_stab * 2.5, t)
+	st["bottom"] = -5.0
+	st["top"] = hc
+	st["radius"] = hr * float(a("trail_radius_rel", 0.33)) * (1.0 + 0.4 * smoothstep(0.0, t_stab * 2.0, t))
+	st["density"] = amt * lift * decay * float(hs["density"])
+	st["front"] = hc
+	st["wake_bottom"] = 0.0
+	st["wake"] = 0.0
+	st["dust_ramp"] = 1.0
+	st["flare"] = float(a("stem_flare", 2.0))
+	st["waist"] = 0.15
+	st["rise"] = hr * 0.02
 	return st
 
 
@@ -461,7 +647,9 @@ func skirt_state(t: float, shock_r: float) -> Dictionary:
 	var amt := float(a("skirt", 1.0 if (surface or dusty) else 0.25))
 	if t <= 0.0 or amt <= 0.0:
 		return st
-	var rmax := float(a("skirt_max_r", BlastPhysics.radius_for_pressure(w_kt, 3.0, surface, conventional) * 0.9))
+	# 3-psi ground range at the actual burst height (v1 used the optimum-height envelope; blast yield,
+	# blast_yield()), precomputed in _derive() as skirt_r3
+	var rmax := float(art["skirt_max_r"]) if art.has("skirt_max_r") else skirt_r3 * 0.9
 	var r := minf(shock_r, rmax)
 	if r <= 0.0:
 		return st
@@ -514,6 +702,118 @@ func build_arrival_table() -> PackedFloat64Array:
 	return tbl
 
 
+# ------------------------------------------------------------------ physics v2 helpers (pure in t)
+# Coupled-yield rule: every AIR-BLAST helper below uses blast_yield() (buried bursts couple ~8 % and
+# underwater bursts ~30 % of the yield into the air blast; full yield otherwise). Thermal, fireball,
+# cloud, crater and base-surge helpers keep the full yield w_kt (their sources scale with the total yield).
+
+## Blast precursor at age t (BlastPhysics.precursor_state): {strength, main_r, front_r, lead, height};
+## strength 0 for HE, ideal ground (water) or burst heights/pressures outside G&D s3.79-3.85.
+func precursor_state(t: float) -> Dictionary:
+	if not nuclear or hob <= 0.0:
+		return {"strength": 0.0, "main_r": 0.0, "front_r": 0.0, "lead": 0.0, "height": 0.0}
+	return BlastPhysics.precursor_state(blast_yield(), hob, t, ground_nonideal)
+
+
+## Triple point at age t: Vector2(ground range, height) in metres of the point where the Mach stem meets the
+## blast front, on that front (BlastPhysics.triple_point). While the reflection is regular: Vector2(foot
+## range, 0). Nuclear bursts at or below the ground (surface, tower base, buried, underwater: hob <= 0):
+## Vector2(0, x_foot), the top of the hemispherical front, the same sentinel as BlastPhysics (review cycle 4
+## #2: c3 returned Vector2.ZERO). HE bombs: Vector2.ZERO (no Mach-stem model for HE charges).
+func triple_point(t: float) -> Vector2:
+	if not nuclear:
+		return Vector2.ZERO
+	return BlastPhysics.triple_point(blast_yield(), hob, t)
+
+
+## Mach stem at age t: Vector3(x_foot, x_T, H_T) in metres (BlastPhysics.mach_stem): draw the stem from the
+## foot (x_foot, 0) to the triple point (x_T, H_T) on the blast front of blast_front(t) (for Hc >= 1 the
+## incident sphere of radius BlastPhysics.incident_shock_radius(blast_yield(), t) around (0, hob)). Nuclear
+## hob <= 0: Vector3(x_foot, 0, x_foot), the whole hemispherical front is the stem (review cycle 4 #2: c3
+## returned Vector3.ZERO). HE bombs: Vector3.ZERO.
+func mach_stem(t: float) -> Vector3:
+	if not nuclear:
+		return Vector3.ZERO
+	return BlastPhysics.mach_stem(blast_yield(), hob, t)
+
+
+## Blast front at age t: Vector3(x_foot, z_c, R) in metres (BlastPhysics.blast_front): the foot range and the
+## circle (centre (0, z_c) above ground zero, radius R) the triple point of mach_stem(t) lies on; nuclear
+## hob <= 0: (x_foot, 0, x_foot). HE bombs: Vector3.ZERO. Review cycle 4 (new).
+func blast_front(t: float) -> Vector3:
+	if not nuclear:
+		return Vector3.ZERO
+	return BlastPhysics.blast_front(blast_yield(), hob, t)
+
+
+## Ground reflection regime at ground range r: BlastPhysics.REG_REGULAR or REG_MACH.
+func reflection_regime(r: float) -> int:
+	return BlastPhysics.reflection_regime(blast_yield(), maxf(hob, 0.0), r)
+
+
+## Radial ground wind (m/s, + outward) at ground range r and age t: BlastPhysics.wind_at with the blast
+## yield (blast_yield()), this burst's height (buried / underwater: 0) and ground; HE: the Kingery-Bulmash
+## peak with the TM 5-1300 Figs 2-15/2-16 positive and negative phases and the same reverse/feeble cycle
+## (BlastPhysics.wind_params_he; review cycle 4 #3: c3 used the v1 HE curve, so the net wind near an HE
+## charge was inward). HE: 0 before the arrival. Stateless and thread-safe (review cycle 4 #6: the c3 HE
+## memo _he_wind_r / _he_wind_prm is gone; wind_params_he costs a few us now that the KB peak needs no
+## bisection). For many rings per frame, cache BlastPhysics.wind_params(_he) per ring and call
+## BlastPhysics.wind_from_params. The afterwind is separate: afterwind_at.
+func wind_at(r: float, t: float) -> float:
+	var wb := blast_yield()
+	if nuclear:
+		return BlastPhysics.wind_at(wb, maxf(hob, 0.0), r, t, ground_nonideal)
+	if t <= BlastPhysics.arrival_time(wb, sqrt(r * r + hob * hob), true, true):
+		return 0.0
+	return BlastPhysics.wind_from_params(BlastPhysics.wind_params_he(wb, r, hob), t)
+
+
+## Afterwind (m/s, <= 0: toward ground zero) at ground range r and age t, after the blast-wind cycle there:
+## BlastPhysics.afterwind_from_cloud with this profile's cloud (cloud_top, rise_tau, stem_r: the art-tuned
+## values the volume renderer draws) and the onset BlastPhysics.afterwind_onset (arrival + wind_end_time
+## with this profile's ground_nonideal, the same wind cycle as wind_at; review cycle 4 #7c: c3 took the
+## onset from the ideal-ground cycle; ~20 us, cache it per ring for many rings). UNVERIFIED magnitudes (see
+## BlastPhysics.afterwind_at). 0 for HE bombs and buried / underwater bursts. Ground dust, smoke and
+## vegetation: wind_at(r, t) + afterwind_at(r, t) (review cycle 3).
+func afterwind_at(r: float, t: float) -> float:
+	if not nuclear or kind == Kind.NUCLEAR_BURIED or kind == Kind.NUCLEAR_UNDERWATER:
+		return 0.0
+	var wb := blast_yield()
+	var h := maxf(hob, 0.0)
+	return BlastPhysics.afterwind_from_cloud(r, t, BlastPhysics.afterwind_onset(wb, h, r, ground_nonideal), cloud_top, rise_tau, stem_r, h)
+
+
+## Radiant exposure (cal/cm^2) on the ground at ground range r (m) from this burst, with its real burst
+## height and thermal partition: BlastPhysics.thermal_fluence_at(w_kt, r, max(hob, 0), humidity); humidity
+## < 0 = Game.humidity. 0 for conventional (HE) bombs and for buried / underwater bursts (no thermal pulse
+## reaches the ground). Review cycle 2 hand-over: the drop-in replacement for the v1-signature
+## BlastPhysics.thermal_fluence(w, slant, humidity) in explosion.gd (q_obs, _fluence_radius),
+## terminal_menu.gd and range_objects.gd, which assumes an air burst at 200 W^0.4 ft with partition 0.35
+## (2-10x too high at the bunkers of the surface bursts; docs/v2/PHYSICS_V2.md 6).
+func thermal_fluence_at(r: float, humidity := -1.0) -> float:
+	if not nuclear or kind == Kind.NUCLEAR_BURIED or kind == Kind.NUCLEAR_UNDERWATER:
+		return 0.0
+	var hum: float = Game.humidity if humidity < 0.0 else humidity
+	return BlastPhysics.thermal_fluence_at(w_kt, maxf(r, 0.0), maxf(hob, 0.0), hum)
+
+
+## thermal_fluence_at for a target on the ground at slant distance d (m) from the burst point (ground range
+## sqrt(d^2 - hob^2)); for callers that measure the slant distance, like the v1 thermal_fluence.
+func thermal_fluence_slant(d: float, humidity := -1.0) -> float:
+	var h := maxf(hob, 0.0)
+	return thermal_fluence_at(sqrt(maxf(d * d - h * h, 0.0)), humidity)
+
+
+## Base surge outer radius / height (m) at age t from BlastPhysics (BAKER scaling) for underwater and
+## buried nuclear bursts; 0 otherwise. The drawn surge uses the art keys (surge_*) in _base_surge.
+func base_surge_physics(t: float) -> Vector2:
+	if kind == Kind.NUCLEAR_UNDERWATER:
+		return Vector2(BlastPhysics.base_surge_radius(w_kt, t), BlastPhysics.base_surge_height(w_kt, t))
+	if kind == Kind.NUCLEAR_BURIED:
+		return Vector2(BlastPhysics.base_surge_radius(w_kt, t, true), BlastPhysics.base_surge_height(w_kt, t, true))
+	return Vector2.ZERO
+
+
 # ------------------------------------------------------------------ columns (buried / underwater)
 
 func is_column_kind() -> bool:
@@ -551,27 +851,81 @@ func column_peak(t: float) -> float:
 	return minf(hmax * (1.0 - exp(-3.0 * x)) / (1.0 - exp(-3.0)), hmax * (1.0 + 0.04 * maxf(x - 1.0, 0.0)))
 
 
+## Crown -> trail window of a column burst (s): [start, end]. The ejecta crown / water column
+## collapses (col_fall) or fades (col_fade), in that order of priority; a column that does neither
+## (Sedan: the dust column is the cloud) keeps its crown for good ([1e9, 1e9]).
+func column_crown_window() -> Vector2:
+	var tf := float(a("col_fall", 0.0))
+	if tf > 0.0:
+		return Vector2(tf, tf + float(a("col_fall_time", 6.0)) * 2.0)
+	var fade_at := float(a("col_fade", 1e9))
+	if fade_at < 1e8:
+		return Vector2(fade_at, fade_at * 2.0)
+	return Vector2(1e9, 1e9)
+
+
+## Weight of the ejecta crown in the column (1 = crown with jets, 0 = dispersing trail column).
+func column_crown_weight(t: float) -> float:
+	var w := column_crown_window()
+	if w.x >= 1e8:
+		return 1.0
+	return 1.0 - smoothstep(w.x, w.y, t)
+
+
 func _column_stem(t: float, st: Dictionary) -> Dictionary:
 	var h := column_height(t)
 	if h <= 1.0:
 		return st
 	var r := float(a("col_radius", 20.0))
 	var spread := 1.0 + float(a("col_spread", 0.3)) * clampf(t / maxf(float(a("col_rise", 2.0)) * 4.0, 0.1), 0.0, 2.0)
-	st["bottom"] = -5.0
-	st["top"] = h
-	st["radius"] = r * spread
 	var dens := float(a("col_density", 1.0))
 	var tf := float(a("col_fall", 0.0))
 	if tf > 0.0 and t > tf:
-		# fades out completely (cycle 3: a 0.15 floor left a ghost 'shrub' at ground zero for minutes)
 		dens *= clampf(1.0 - (t - tf) / (float(a("col_fall_time", 6.0)) * 2.0), 0.0, 1.0)
 	var fade_at := float(a("col_fade", 1e9))
 	if t > fade_at:
 		dens *= clampf(1.0 - (t - fade_at) / maxf(fade_at, 1.0), 0.0, 1.0)
+	# v2 (c1 review, task 5.4: no floating-ball endings): once the crown has fallen back / faded, the
+	# column does not vanish under a free-floating puff. It turns into a dispersing dust / smoke trail
+	# from the ground into the rising cloud: the jets die, the fan narrows, the top climbs into the
+	# head, the column widens as it disperses and thins slowly (fall-out veil, dirty trail).
+	var g := column_crown_weight(t)
+	var top := h
+	var rad := r * spread
+	var top_flare := 0.0
+	if g < 1.0:
+		var win := column_crown_window()
+		var hs := _column_head(t, {"center_y": -1e6, "radius": 0.0, "half": 1.0, "torus": 0.0, "density": 0.0,
+			"roll": 0.0, "col_mix": 0.0, "heat_temp": 0.0, "heat_glow": 0.0})
+		var head_ok := float(hs["radius"]) > 0.0 and float(hs["density"]) > 0.005
+		var trail_top := float(hs["center_y"]) if head_ok else column_peak(t)
+		var trail_r := maxf(r * spread, float(hs["radius"]) * 0.42 if head_ok else 0.0)
+		# trail density relative to col_density: HE smoke/dust 0.3, dust columns 0.45, water mist 0.15
+		var tr_def := 0.3 if conventional else (0.15 if kind == Kind.NUCLEAR_UNDERWATER else 0.45)
+		var life := float(a("trail_life_s", maxf(float(a("cap_fade", 60.0)) * 1.5, 60.0) if conventional else 300.0))
+		var trail := float(a("col_trail", tr_def)) * float(a("col_density", 1.0))
+		trail *= 1.0 - 0.7 * smoothstep(win.y, win.y + life, t)
+		# and it goes with its cloud: no lone pillar once the cap has dispersed
+		var cf := float(a("cap_fade", 1e9))
+		if t > cf:
+			trail *= clampf(1.0 - (t - cf) / maxf(cf * 2.0, 1.0), 0.0, 1.0)
+		# disperses: the trail widens by ~60 % over its life
+		trail_r *= 1.0 + 0.6 * smoothstep(win.x, win.y + life, t)
+		# the trail reaches up into its cloud early in the morph (a linear blend left the trail top
+		# under a cloud still hovering above the falling crown: a gap at night, a floating ball)
+		top = maxf(lerpf(trail_top, h, g), lerpf(trail_top, h, g * g))
+		rad = lerpf(trail_r, r * spread, g)
+		dens = maxf(dens, trail * (1.0 - g))
+		top_flare = 0.8 * (1.0 - g)
+	st["bottom"] = -5.0
+	st["top"] = top
+	st["radius"] = rad
 	st["density"] = dens
-	st["flare"] = float(a("col_flare", 1.5))
-	st["waist"] = float(a("col_waist", -0.2))
-	st["hollow"] = float(a("col_wall", 0.0))
+	st["crown"] = g
+	st["top_flare"] = top_flare
+	st["flare"] = lerpf(maxf(minf(float(a("col_flare", 1.5)), 2.0), 1.3), float(a("col_flare", 1.5)), g)
+	st["waist"] = lerpf(0.1, float(a("col_waist", -0.2)), g)
+	st["hollow"] = float(a("col_wall", 0.0)) * g
 	st["rise"] = h / maxf(float(a("col_rise", 2.0)), 0.5) * 0.3
 	return st
 
@@ -615,7 +969,30 @@ func _column_head(t: float, st: Dictionary) -> Dictionary:
 		var fs := fireball_state(t)
 		st["heat_temp"] = maxf(float(fs["temp"]), 900.0)
 		st["heat_glow"] = emission_scale * 0.3 * float(fs["opacity"])
+	# A cloud its dust column runs up through (Sedan) is the column's spreading top: a flatter crown
+	# (the column's own top fade carries the outline above it), no round dome. The top comes down by
+	# col_through_flat x half, the underside stays (was a shader-only squash in r1: the rendered top
+	# sat 0.2 half under head_state's, review r1).
+	var flat := float(a("col_through_flat", 0.2))
+	if flat > 0.0 and float(st["radius"]) > 0.0:
+		var cy: float = st["center_y"]
+		var hh: float = st["half"]
+		var thr := smoothstep(cy, cy + 0.5 * hh, _column_top(t, cy))
+		if thr > 0.0:
+			st["half"] = hh * (1.0 - 0.5 * flat * thr)
+			st["center_y"] = cy - 0.5 * flat * thr * hh
 	return st
+
+
+## Top of the column at t for a head centred at head_cy (the column_stem rule without the head).
+func _column_top(t: float, head_cy: float) -> float:
+	var h := column_height(t)
+	if h <= 1.0:
+		return 0.0
+	var g := column_crown_weight(t)
+	if g >= 1.0:
+		return h
+	return maxf(lerpf(head_cy, h, g), lerpf(head_cy, h, g * g))
 
 
 func _base_surge(t: float, st: Dictionary) -> Dictionary:
@@ -626,9 +1003,16 @@ func _base_surge(t: float, st: Dictionary) -> Dictionary:
 	var rmax := float(a("surge_r", 1000.0))
 	var x := t - t0
 	var r := rmax * (1.0 - exp(-x / tau)) + float(a("col_radius", 20.0))
-	st["radius"] = r
-	st["height"] = lerpf(float(a("surge_h0", 50.0)), float(a("surge_h1", 150.0)), clampf(x / (tau * 3.0), 0.0, 1.0))
-	st["density"] = float(a("surge_density", 0.9)) * clampf(x / 3.0, 0.0, 1.0) * clampf(1.0 - (x - tau * 4.0) / (tau * 4.0), 0.0, 1.0)
+	# v2 (c1: the Tallboy surge vanished between 15 and 30 s): the rolling surge dies after ~4-8 tau,
+	# but its dust does not disappear: it settles slowly as a thin, growing haze layer (fall time of
+	# fine dust: minutes), so ground zero is never suddenly clean
+	var haze_life := float(a("surge_haze_s", maxf(tau * 25.0, 60.0)))
+	var settle := clampf((x - tau * 4.0) / (tau * 4.0), 0.0, 1.0)
+	st["radius"] = r * (1.0 + 0.25 * smoothstep(tau * 4.0, tau * 4.0 + haze_life, x))
+	st["height"] = lerpf(float(a("surge_h0", 50.0)), float(a("surge_h1", 150.0)), clampf(x / (tau * 3.0), 0.0, 1.0)) * (1.0 + 0.6 * settle)
+	var main := clampf(1.0 - (x - tau * 4.0) / (tau * 4.0), 0.0, 1.0)
+	var haze := float(a("surge_haze", 0.3)) * exp(-maxf(x - tau * 4.0, 0.0) / haze_life)
+	st["density"] = float(a("surge_density", 0.9)) * clampf(x / 3.0, 0.0, 1.0) * maxf(main, haze)
 	st["inner"] = float(a("surge_inner", 0.0)) * clampf(x / (tau * 2.0), 0.0, 1.0)
 	return st
 

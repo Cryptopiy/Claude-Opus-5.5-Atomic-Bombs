@@ -1,0 +1,65 @@
+{
+	"_about": "v2 tuning of Ivy King (cycle c1 review, docs/v2/review/c1/b14_ivy_king/review.json; SYNTHESIS.md section 3). Overrides data/bombs.json profile. Sizes/timings from research_values.json (R_max 650 m flattened on the sea at ~5.6 s, rise from ~8 s, 60 s top 8.5 km / cap 3.4 km, 4 min ~20 km / 12 km, 10 min top 23 km / base 12 km / cap 27 km).",
+
+	"_why_top_keys": "Review sev3 (ball floats clear before its maximum, 10 s lollipop; S19 rise delay is surface-only in code). The cloud-top keys hold the ball centre at the 450 m HOB (bottom on the sea) to ~6 s and start the rise at ~8 s (dossier key_timings / visual_signature): centre ~0.45 km to 6 s, ~0.7 km at 8 s, ~1 km at 10 s; 60 s = 8.5 km (measured); 100-300 s follow the BlastPhysics tanh rise; 600 s = 23 km (measured).",
+	"top_keys": [[0.5, 860], [2, 870], [4, 870], [6, 930], [8, 1100], [10, 1400], [15, 2230], [25, 3860], [40, 6170], [60, 8500], [100, 12750], [120, 14510], [180, 18460], [240, 20770], [300, 22290], [360, 22700], [420, 22800], [600, 23000], [900, 23000]],
+
+	"_why_reflect_cut_t": "Review sev3 (flattened on the sea at the maximum, a rolling flat-bottomed ball by 10 s instead of a lollipop sphere). The incident shock reaches the sea at ~0.05 s and the reflected shock reaches the ball's bottom at ~0.1 s (fireball bottom ~170 m up, R(0.05 s) ~280 m): from 0.1 s the underside is cut flat (0.72 R below the centre by 0.3 s), which also flattens the contact patch and gives the lifted ball a flat base at 8-20 s. fireball_squash stays at the bombs.json 0.88 (round 4: a uniform 0.8 squash made the free 0.1 s ball an ellipse, aspect 0.81).",
+	"reflect_cut_t": 0.1,
+
+	"_why_fb_temp_keys": "Review sev2 (10 s 'rotten orange'): apparent temperature = BlastPhysics Stefan-Boltzmann pulse curve (8000 K at the 0.64 s second maximum, T ~ P^0.25) without the extra x0.8 art cooling the default applies after 3 t2: ~5700 K at 2 s, ~3800 K at 5 s, ~2750 K at 10 s, ~2050 K at 20 s. The early keys reproduce the default shock-front/minimum curve (the log keys scale by sqrt(t/t0) before the first key, which would make the first 0.5 s dark).",
+	"fb_temp_keys": [[0.002, 22000], [0.042, 3300], [0.1, 4500], [0.3, 7200], [0.64, 8000], [2.0, 5700], [5.0, 3800], [10.0, 2750], [20.0, 2050]],
+
+	"_why_fireball_noise": "Review sev2: 'dandelion fur' limb, holes in the ball. Less boundary displacement (0.14 -> 0.05), larger cells (10 -> 7).",
+	"fireball_noise": 0.05,
+	"fireball_noise_scale": 7.0,
+
+	"_why_skin": "Review sev2: 10 s leopard soot blotches. Halve the soot skin (1.0 -> 0.5).",
+	"skin": 0.5,
+
+	"_why_head_fb_timing": "Review sev2 leopard / film frames 11-15: the dark brown head shell overlaid the half-faded ball at 10 s. The head condenses 8-20 s while the ball stays incandescent until ~20 s (was head 4-10 s, ball fade 6-15 s); at 20-25 s the brown cap with the glowing underside is complete.",
+	"head_appear_s": [8.0, 20.0],
+	"fb_fade_s": [8.0, 20.0],
+
+	"_why_wilson": "Review sev3: opaque matte white pillow at 1.5 s, brown doughnut at 4 s. Thinner (tau 0.55 -> 0.15: at 0.3 the lens seen edge-on was still an opaque white saucer, round 1), banded discs (0.3 -> 1.0, 2-3 stacked bands as in film frames 6-8), flatter (0.5 -> 0.3), gone by ~4.7 s (wilson_dur_s 2.6 -> 1.9; it overrides wilson_duration; dossier 0.5-5 s), clearing bottom-up (wilson_clear 0.4 -> 1.0), a fuller lens instead of a hollow shell (wilson_thick 0.3 -> 0.6).",
+	"wilson_opacity": 0.15,
+	"wilson_discs": 1.0,
+	"wilson_flatten": 0.3,
+	"wilson_dur_s": 1.9,
+	"wilson_clear": 1.0,
+	"wilson_thick": 0.6,
+
+	"_why_stem": "Review sev3/sev2: thick grey column from the ground at 10 s, slate-grey too-thick stem at 25-60 s, black chimney inside the cap at 240-420 s. No wake chimney (0.15 -> 0); the spray/dust stem starts after lift-off (stem_delay 6 s, ramps in over ~13 s); thinner (550 -> 380 m, at most 0.2 of the cap radius: XX-42 stem/cap ~0.2); less dense (1.1 -> 0.8); a lighter warm dusty tan (spray, coral dust and debris; 0.24/0.12/0.07 read slate grey, 0.46/0.27/0.17 changed nothing at 25-60 s through 50 km of haze but turned the sunlit late stem copper, round 2; the XX-42 redness comes from the glowing cap light, S3); more meander; smaller top flare; it ends just inside the cap base (detached, 0.94 of the head-bottom height) instead of running up into the cap.",
+	"stem_wake": 0.0,
+	"stem_delay": 6.0,
+	"stem_radius_m": 380.0,
+	"stem_density": 0.8,
+	"stem_color": [0.44, 0.34, 0.27],
+	"stem_wobble": 0.6,
+	"stem_top_flare": 0.6,
+	"stem_cap_ratio": 0.2,
+	"stem_detached": true,
+	"stem_detached_frac": 0.94,
+
+	"_why_frame_phase_s": "Review sev2: the 25-60 s King look (brown cap, glowing underside) was a speck. 25 s and 60 s each get their own binocular field of view.",
+	"frame_phase_s": [16.0, 35.0, 80.0, 200.0],
+
+	"_why_ice_cap": "Review sev1: thin white 'frosting' rim on the cap top at 40-80 s; XX-42 and the film show none. Dropped.",
+	"ice_cap": {},
+
+	"_why_late_cap": "Review sev2: late cap reads as grey-white cotton cumulus. Smaller isotropic billow displacement (0.32 -> 0.18) in larger lobes (cell scale 0.55 -> 0.8; ivy_king_distance.jpg: smooth layered dome), a tan tint kept longer (late colour 0.70/0.66/0.63 -> 0.62/0.56/0.50, synthesis).",
+	"head_noise_amp": 0.18,
+	"head_noise_scale": 0.8,
+	"head_color_late": [0.62, 0.56, 0.50],
+	"_note_cap_aspect_keys": "Not changed (bombs.json keys kept). The synthesis asks 360 s 0.30 / 600 s 0.24, but the measured 10 min cloud is top 23 km, base 12 km, 27 km wide (half/radius ~0.41). Round 2 at 420 s already shows a visible base of ~13.7 km and top 22.8 km, so a flatter core would move the base further from the measured 12 km. The cotton outline and missing anvil/brim come from billow re-inflation in head_density (S8 code).",
+
+	"_verified": "Rendered 960x540 in 6 runs (docs/v2/tmp/tune/ivy_king k1-k6: zoom noon 0.1-420 s, zoom night 1.5-420 s, near 17.5 km 1.5-240 s); every log clean.",
+
+	"_why_spray": "Signature: a white spray / Mach-stem ring and spray skirt over the reef and lagoon, not tan desert dust: dust ring and skirt in grey-white spray colours.",
+	"dust_color": [0.80, 0.79, 0.76],
+	"skirt_color": [0.78, 0.77, 0.74],
+
+	"_why_skirt": "Round 1: the 3 psi skirt was a 15 km wide, ~380 m tall fog bank hiding the sea horizon at 10-60 s and lingering for minutes. Lagoon spray is lower and falls out within ~2 min (desert dust lingers): height x0.6, fade 30-150 s.",
+	"skirt_height": 0.6,
+	"skirt_fade_s": [30.0, 150.0]
+}

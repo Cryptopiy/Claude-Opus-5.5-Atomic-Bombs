@@ -1,0 +1,127 @@
+// v2 explosion volume — light volume pass B: optical depth from every voxel toward the sun
+// (or moon), toward the fire source (the ball, then the glowing head core; stopping at its
+// surface, vol_fire.glh) and straight up (sky visibility), integrated through the coarse
+// extinction volume of pass A. Geometric step growth
+// (the near field matters most): ~P.lv_dims.w steps per ray.
+// Output rgb = optical depths (sun, fireball, sky).
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+#include "vol_params.glh"
+#include "vol_fire.glh"
+
+layout(set = 0, binding = 1) uniform sampler3D sigma_tex;
+layout(rgba16f, set = 0, binding = 2) uniform restrict writeonly image3D out_tau;
+
+vec3 g_ext;
+vec3 g_inv_ext;
+
+float sigma_at(vec3 p) {
+	vec3 uvw = (p - P.lbox_min.xyz) * g_inv_ext;
+	return textureLod(sigma_tex, uvw, 0.0).r;
+}
+
+// distance from p along d to the light box exit
+float box_exit(vec3 p, vec3 d) {
+	vec3 inv = 1.0 / d;
+	vec3 t0 = (P.lbox_min.xyz - p) * inv;
+	vec3 t1 = (P.lbox_max.xyz - p) * inv;
+	vec3 tmax3 = max(t0, t1);
+	return max(min(min(tmax3.x, tmax3.y), tmax3.z), 0.0);
+}
+
+// entry / exit distances of the ray p + t d through the light box (t >= 0); exit <= entry: missed
+vec2 box_clip(vec3 p, vec3 d) {
+	vec3 inv = 1.0 / d;
+	vec3 t0 = (P.lbox_min.xyz - p) * inv;
+	vec3 t1 = (P.lbox_max.xyz - p) * inv;
+	vec3 tmin3 = min(t0, t1);
+	vec3 tmax3 = max(t0, t1);
+	return vec2(max(max(max(tmin3.x, tmin3.y), tmin3.z), 0.0), min(min(tmax3.x, tmax3.y), tmax3.z));
+}
+
+float march(vec3 p, vec3 d, float len, float vox, float nmax) {
+	if (len <= 0.0) {
+		return 0.0;
+	}
+	// enough steps for ~1 voxel spacing, capped; quadratic spacing (dense near the voxel, where the
+	// coarse field changes fastest relative to the path) when the path is long
+	int n = int(clamp(ceil(len / max(vox, 1e-3)), 2.0, nmax));
+	float quad = len > vox * float(n) ? 1.0 : 0.0;
+	float tau = 0.0;
+	float tp = 0.0;
+	for (int i = 1; i <= 128; i++) {
+		if (i > n) {
+			break;
+		}
+		float x = float(i) / float(n);
+		float tc = len * mix(x, x * x, quad);
+		tau += sigma_at(p + d * (0.5 * (tp + tc))) * (tc - tp);
+		tp = tc;
+	}
+	return tau;
+}
+
+void main() {
+	ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
+	ivec3 dims = ivec3(P.lv_dims.xyz);
+	if (any(greaterThanEqual(v, dims))) {
+		return;
+	}
+	g_ext = max(P.lbox_max.xyz - P.lbox_min.xyz, vec3(1.0));
+	g_inv_ext = 1.0 / g_ext;
+	vec3 p = P.lbox_min.xyz + (vec3(v) + 0.5) / vec3(dims) * g_ext;
+	float vox = P.lbox_max.w;
+	vec3 L = normalize(P.sun_dir.xyz);
+	float tau_sun = march(p, L, box_exit(p, L), vox, P.lv_dims.w);
+	float tau_fire = 0.0;
+	vec4 fsrc = fire_source();
+	if (fsrc.w > 0.0) {
+		// the source drifts with the head wind (wind_head in vol_fields): light comes from there
+		float hy = clamp(max(P.head.y, P.fb.y) / max(P.wind.w, 1.0), 0.0, 1.5);
+		vec3 fbc = fsrc.xyz + vec3(P.wind.x, 0.0, P.wind.z) * age() * hy;
+		vec3 to = fbc - p;
+		float dl = length(to);
+		float len = max(dl - fsrc.w, 0.0);
+		tau_fire = dl > 1e-3 ? march(p, to / dl, min(len, box_exit(p, to / dl)), vox, P.lv_dims.w) : 0.0;
+	}
+	// Sky visibility over the upper hemisphere: the zenith plus three rays 55 deg off it. v2.0 used
+	// the zenith only, so the shadow side of a cap (which sees the open sky beside the cloud, not
+	// the cloud above it) got the 0.08 sky floor and went charcoal (c1 review: 47-67/255 against
+	// a 150-190 sky). The mean diffuse transmittance (k_d = 0.25, as in vol_march) is stored as an
+	// equivalent optical depth, so the march pass reads it unchanged.
+	// Diffuse terms are smooth: a third of the sun ray's step budget, at >= 3 voxels per step.
+	float kd = 0.25;
+	float vox2 = vox * 3.0;
+	float nd = max(P.lv_dims.w * 0.34, 2.0);
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	float vis = 0.25 * exp(-kd * march(p, up, box_exit(p, up), vox2, nd));
+	for (int k = 0; k < 3; k++) {
+		float az = float(k) * 2.0943951 + 0.4;
+		vec3 d = vec3(0.819 * cos(az), 0.574, 0.819 * sin(az));
+		vis += 0.25 * exp(-kd * march(p, d, box_exit(p, d), vox2, nd));
+	}
+	float tau_sky = -log(max(vis, 1e-6)) / kd;
+	// how much SUNLIT ground the voxel sees (ground bounce in vol_march): the nadir plus three rays
+	// 50 deg off it down to the ground (the nadir alone runs inside a vertical stem for its whole
+	// length and saw no ground at all), each times the sun's transmittance at the ground point it
+	// sees: the cloud's own shadow. The ground point is the true one, also beyond the light box, and
+	// its sun ray is marched where it crosses the box (r1 clamped such points to the box edge,
+	// whose sun ray left the box at once: wide caps saw unshadowed ground all round, review r1).
+	// Stored like the sky term, as an equivalent diffuse optical depth.
+	float hgt = max(p.y, 0.0);
+	float visg = 0.0;
+	for (int k = 0; k < 4; k++) {
+		float az = float(k) * 2.0943951 + 1.45;
+		vec3 d = k == 0 ? vec3(0.0, -1.0, 0.0) : vec3(0.766 * cos(az), -0.643, 0.766 * sin(az));
+		float dl = hgt / -d.y;
+		float len = min(box_exit(p, d), dl);
+		vec3 gp = p + d * dl;
+		vec2 tc = box_clip(gp, L);
+		// (the shadow on the ground is a coarse term: half the diffuse rays' step budget)
+		float lit = tc.y > tc.x ? exp(-march(gp + L * tc.x, L, tc.y - tc.x, vox2 * 2.0, max(nd * 0.5, 2.0))) : 1.0;
+		visg += exp(-kd * march(p, d, len, vox2, nd)) * lit * 0.25;
+	}
+	float tau_gnd = -log(max(visg, 1e-6)) / kd;
+	imageStore(out_tau, v, vec4(min(tau_sun, 6e4), min(tau_fire, 6e4), min(tau_sky, 6e4), min(tau_gnd, 6e4)));
+}

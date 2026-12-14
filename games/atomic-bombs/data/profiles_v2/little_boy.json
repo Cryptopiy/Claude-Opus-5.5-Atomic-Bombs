@@ -1,0 +1,53 @@
+{
+	"_note": "v2 art overrides for Little Boy (Hiroshima), merged over the bombs.json profile. Sizes and timings (top_keys, cap_d_keys, cap_aspect_keys, fireball_r_m, cloud_top_m, stem_radius_m) are untouched. Review c1 b10 + SYNTHESIS section 3.",
+
+	"_why_skirt": "c1 sev3: the city layer read as a ~420 m forested blue-grey hill filling the frame. Low (h ~150 m, peaks ~250 m), thinner, warm brown-black boiling layer (Caron). skirt_max_r is the shock-limited core radius; the shader taper reaches ~1.2 R, so 2500 m gives the dossier's ~3 km extent over the city (shock gets there at ~6 s). Persists while the city burns (fires within minutes) instead of fading from 120 s.",
+	"skirt_height": 2.6,
+	"skirt_max_r": 2500.0,
+	"skirt": 1.0,
+	"skirt_color": [0.17, 0.12, 0.08],
+	"skirt_fade_s": [300.0, 1500.0],
+
+	"_why_wilson": "c1 sev2: 'Saturn eye' saucer. A near-spherical thin shell around the burst point whose bottom the ground cuts, few disc bands, fainter and shorter.",
+	"wilson_flatten": 0.92,
+	"wilson_discs": 0.2,
+	"wilson_opacity": 0.06,
+	"wilson_thick": 0.25,
+	"wilson_dur_s": 0.45,
+
+	"_why_stem_timeline": "c1 sev2: dangling tail at 4 s, full column by 10 s. Scaled HOB ~240 m/kt^1/3: the ball rises free with only a faint wake (k_stem = 11/r makes even 0.15 optically thick, tau ~3: wake 0.025 gives tau ~0.5). The dust column climbs to meet it: front ~0.5 km at 10 s, ~1.35 km at 25 s, ~3.3 km at 60 s, joins the cap at ~85-90 s (Caron's connected stem at ~90 s).",
+	"stem_wake": 0.025,
+	"stem_speed_rel": 0.65,
+	"stem_density": 0.9,
+
+	"_why_stem_shape": "c1 sev3: Q-tip (round cap on a thin uniform rope, regular S-kinks / stacked tyres). Wider stem (~0.48 of the cap, Caron ~0.5-0.6), slight funnel into the cap, little waist, little meander, crisper billows (col_detail). Warm mid grey (dossier: 'white cauliflower cap with a grey stem'; 0.50 read as a white chimney at 10-25 s). stem_stretch 1.5 was tried: vertical waterfall streaks on a smooth trunk, worse than the bolus stack; left at 1.0.",
+	"stem_cap_ratio": 0.48,
+	"stem_top_flare": 0.35,
+	"stem_waist": 0.1,
+	"stem_wobble": 0.275,
+	"stem_bulge_keys": [[35,0.0],[68,0.37],[145,0.4],[285,0.2],[420,0.0]],
+	"col_detail": 0.5,
+	"stem_color": [0.42, 0.39, 0.36],
+
+	"_why_head": "c1 sev2/sev3: no torus, blue-grey early cap, grey (not white) late cap. Roll-up from ~1.3 s, complete by ~6 s; darker purple-brown NO2 early colour (Caron: purple-grey, purplish-black inside; Glasstone 2.123 red-brown; [0.36,0.24,0.22] read as light pink cotton candy at 10-25 s); whitening 15-90 s to a brilliant white cap.",
+	"torus": 1.0,
+	"torus_x0": 0.004,
+	"torus_dx": 0.015,
+	"vortex_ring": 0.7,
+	"head_color_early": [0.30, 0.21, 0.21],
+	"no2": 1.0,
+	"whiten_start_s": 15.0,
+	"whiten_time": 0.23,
+	"head_color_late": [0.92, 0.91, 0.90],
+
+	"_why_fireball": "c1 sev2: cotton-ball limb. Silhouette noise <= ~3-5 % R with larger cells. Flat bottom from the ground-reflected shock: it reaches the ground at ~0.8 s (DNA arrival, 600 m slant) and climbs the ~410 m to the ball bottom through shock-heated air by ~1.6 s.",
+	"fireball_noise": 0.07,
+	"fireball_noise_scale": 3.0,
+	"reflect_cut_t": 1.6,
+
+	"_why_haze": "c1 sev1: soft frame; heat haze over a 20 km binocular view is too strong.",
+	"heat_haze": 0.3,
+
+	"_why_frame": "c1: the 60-420 s shots shared one frame fitted to the 420 s cloud, so the Caron-era cloud (60-120 s) was a small Q-tip in the middle. Extra phase boundary at 200 s: 60-120 s get their own, tighter frame.",
+	"frame_phase_s": [0.3, 3.0, 15.0, 60.0, 200.0]
+}

@@ -1,0 +1,54 @@
+{
+  "_about": "v2 art overrides for bomb #1 Mk 82 (merged over bombs.json profile). Cycle c1 review: docs/v2/review/c1/b01_mk82/review.json; tuned and checked in 6 renders (docs/v2/tmp/tune/mk82/r1-r6, 960x540). Sizes/timings stay on the dossier (fireball R 7.5 m, crown 35x25 m, Church 1969 rise 60 m @5 s / 130 m @30 s / 200 m @60 s / 290 m @120 s). Shared-renderer problems (S2 emission look, S3 light, S4 col_veil, S7 slab, S14 jets/seam) are NOT compensated here.",
+
+  "_why_fb_grow_s": "review sev2: ball was 6 m wide at 2 ms, 10 m at 10 ms. Dossier: full ~15 m within one frame. Detonation products expand at km/s: 4 ms growth constant -> R 5.9 m @2 ms, 7.3 m @5 ms, 7.5 m @10 ms (synthesis: 7.5 m reached by 8 ms).",
+  "fb_grow_s": 0.004,
+  "_why_fireball_noise": "silhouette overshot to 18-20 m (c1 0.6; tune r1 with 0.3 still 18.3-19.2 m = 1.23 x 15 m). The limb displacement sets the envelope: 0.16: measured 16.1 m wide at 10 ms and at 80 ms (r3; review: within 1.1 R = 16.5 m). Finer scale (1.4 -> 3.5): many smaller flame lumps and temperature/soot cells instead of one smooth blob.",
+  "fireball_noise": 0.16,
+  "fireball_noise_scale": 3.5,
+  "_why_emission": "synthesis mk82 #2: a 3200 K flame is ~1000x the noon sky radiance; at exp 0.42 the core must read well above the sky (was 210-230 vs sky 172). 240 -> 560 (still below the nuclear 1600 for the same temperature).",
+  "emission": 560.0,
+  "_why_fb_duration": "dossier: bright orange ball to ~0.25 s, residual flame flickering at the base until ~0.6 s (ref Saber Strike c: orange flame at the foot of the formed crown). 0.5 -> 0.56 s: 3150 K at 0.25 s, ~2000 K at half opacity at 0.5 s, gone by ~0.55 s (was gone by ~0.47 s).",
+  "fb_duration_s": 0.56,
+  "_why_skin": "soot edge within frames (ref Saber Strike b): skin 1.0 -> 2.6 gives ~0.35 at 30 ms, ~0.9 at 80 ms of dark soot over the flame.",
+  "skin": 2.6,
+
+  "_why_dust": "review sev2 dust slab: synthesis dust colour (grey-white soil dust, not clean white); less amount and faster thinning as the ring runs out (tau 0.25 -> 0.12 s), so it is densest near the ball (ref b) and not a 65 m fog plate.",
+  "dust_color": [0.62, 0.58, 0.52],
+  "dust_wall": 0.42,
+  "dust_wall_tau": 0.12,
+
+  "_why_crown": "review sev3 crown (per-bomb part): full jet contrast (0.6 -> 1.0: gaps of sky between unequal jets, refs a/c), col_detail 0.8 adds a fine octave and a crisper ballistic edge, crown albedo 0.08 -> 0.14 so sunlit tops read grey over the dark core (synthesis). Column starts at 0.1 s so the flame shows unswallowed a little longer. Size: r1 measured 40 x 28.5 m at 0.5-1 s (dossier 35 x 25): column 24 -> 22 m, cone 2.6 -> 2.3 -> r3 ~37 x 26 m (jet tips to ~29 m).",
+  "col_height": 22.0,
+  "col_cone": 2.3,
+  "jet_amount": 1.0,
+  "col_detail": 0.8,
+  "stem_color": [0.14, 0.13, 0.12],
+  "col_top_keys": [[0.1, 0.0], [0.17, 10.0], [0.32, 19.5], [0.5, 22.0], [600.0, 22.0]],
+
+  "_why_floating_ball": "review sev3 (per-bomb part; the veil itself is col_veil [code]): crown lives to 2.5 s and fades 2.5-5 s (col_fade 0.9 -> 2.5, a thinning dirty funnel under the rising puff instead of clean air at 4 s); its jets collapse 1.2-3 s (soil falls back: ballistic 24 m ~ 2.2 s); the puff condenses inside the crown (cap_appear 2.5 -> 0.6) and starts rising at 1 s (col_rise 1.5 -> 1.0), so it grows out of the crown instead of popping in. Base dust lasts ~20 s (surge_tau 1.5 -> 2.5) and is a bit wider/taller. r4: 2 s and 4 s stay rooted (no pop); from ~6 s the puff floats over the dust skirt again until col_veil exists.",
+  "col_fade": 2.5,
+  "jet_fade_s": [1.2, 3.0],
+  "cap_appear": 0.6,
+  "col_rise": 1.0,
+  "surge_tau": 2.5,
+  "surge_r": 24.0,
+  "surge_h1": 8.0,
+
+  "_why_rise": "review sev1: top ran +27% at 30 s (165 vs 130 m). Measured on the masts (36.6 m) in tune renders, the visible top is the ellipsoid top + ~0.3 r of billows (r2: 55 m @4 s, 77 @8, 104 @15, 149 @30, 198 @60 with cap_rise 240 / late_grow 7.3 / col 24 m; r3: 124 m @30 s with 209 / 5.5). Fit: top = 13 + (cap_rise + 7.5 cap_late_grow) sqrt((t-1)/150) -> 53 m @4 s, 59 @5 s, 137 @30 s, 190 @60 s, 264 @120 s, ~295 m final (Church 60/130/200/290). Verified r4: 53 m @4 s, 74 @8, 100 @15, 140 @30 (+8%), 189 @60 (-5%); visible width ~89 m @30 s, ~110 m @60 s, ~150 m expected @120 s (dossier cap 150 m).",
+  "cap_rise": 237.0,
+  "cap_grow_time": 150.0,
+  "cap_late_grow": 6.0,
+
+  "_why_puff": "review sev2: the 8-60 s puff was an opaque neutral-grey cumulus. Synthesis grey-brown soil colour (dossier 'black to grey-brown'), lower density (0.45 -> 0.30) so edges go translucent, lumpier frayed edges (noise 0.75 -> 0.95, billow_sharp 0.8 -> 1.1, fringe erosion 0.8 -> 1.5). r4: tan-brown lit top, grey underside, translucent frayed edge at 30-60 s.",
+  "head_color_late": [0.36, 0.30, 0.24],
+  "head_density": 0.30,
+  "head_noise_amp": 0.95,
+  "billow_sharp": 1.1,
+  "erosion": 1.5,
+
+  "_why_misc": "synthesis mk82 #7: shock refraction 2.5 -> 4.0 (arc at 15-25 m, ref b). Fragment puffs: life 3 -> 2 s (review). debris_hot 0.15: brief aluminium/steel sparks (tritonal), glow decays in ~0.1 s.",
+  "shock_refraction": 4.0,
+  "frag_puff_life": 2.0,
+  "debris_hot": 0.15
+}

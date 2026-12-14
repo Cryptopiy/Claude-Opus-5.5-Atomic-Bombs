@@ -1,0 +1,341 @@
+{
+ "version": 2,
+ "about": "Range v2 placement (scripts/world/range_v2/rv2_layout.gd; the schema is in its header). Groups follow R4 5.5: Cue-style streets with cars in driveways, poles and wires behind the lots, the FCDA motels, utility buildings, a Soviet block (two three-storey brick houses 20 m apart, wooden houses, RC frame, factory, elevator, water tower, cars on a road), a military park, an airfield, a rail line with the truss bridge near 15 psi (wagons on the bridge, a train on the track), a road bridge with cars, the 145-tree pine plot and radial pine lines, instrument lines, camera towers, geese, observation bunkers, the shot tower of a tower burst at ground zero, permanent infrastructure near the bunker, and desert vegetation fields on every ring. offset = [along the tangent, radial (> 0 away from ground zero)] metres; phi = degrees from the ground zero -> bunker direction.",
+ "groups": [
+  {
+   "name": "shot_tower_at_gz",
+   "anchor": "gz",
+   "when": {"tower": true},
+   "rows": [
+    {"family": "shot_tower", "pick": "tower_height", "face": "random", "count": 1, "density": false, "check": false}
+   ]
+  },
+  {
+   "name": "cue_street_a",
+   "neighbourhood": "asphalt",
+   "porch_row": 1,
+   "psi": [10.0, 5.1, 2.6, 1.0],
+   "phi": [55.0],
+   "phi_step": 8.0
+  },
+  {
+   "name": "cue_street_b",
+   "neighbourhood": "gravel",
+   "psi": [7.0, 4.0, 1.7, 0.5],
+   "phi": [-62.0],
+   "phi_step": -8.0
+  },
+  {
+   "name": "observation_approach",
+   "about": "Paved road, utility line, turnouts and lighting from the foreground road, fixed in world coordinates.",
+   "anchor": "approach"
+  },
+  {
+   "name": "fcda_motels",
+   "psi": [5.0, 3.0],
+   "phi": [28.0, -128.0],
+   "rows": [
+    {"family": "motel", "count": 2, "spacing": 40.0, "face": "gz", "yaw_jitter": 0.02, "density": false},
+    {"kind": "scatter", "families": ["dry_grass", "sagebrush"], "count": 10, "area": [120.0, 140.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "utility_buildings",
+   "psi": [3.1, 1.3],
+   "phi": [78.0],
+   "phi_step": 5.0,
+   "rows": [
+    {"family": "utility_building", "count": 3, "spacing": 36.0, "face": "gz", "yaw_jitter": 0.03},
+    {"family": "chainlink_fence", "count": 4, "spacing": 30.0, "offset": [0.0, -24.0], "face": "along", "yaw_jitter": 0.0, "density": false},
+    {"families": ["truck_utility_us", "truck_ford_f100"], "count": 2, "spacing": 12.0, "offset": [0.0, 26.0], "face": "side"}
+   ]
+  },
+  {
+   "name": "soviet_block",
+   "psi": [10.0, 6.0, 3.0],
+   "phi": [-96.0],
+   "phi_step": -6.0,
+   "rows": [
+    {"family": "soviet_brick", "count": 2, "spacing": 33.0, "axis": "radial", "face": "gz", "yaw_jitter": 0.02, "density": false},
+    {"families": ["frame_house", "ranch_house"], "count": 4, "spacing": 22.0, "offset": [-95.0, 0.0], "face": "gz", "yaw_jitter": 0.05},
+    {"family": "rc_frame", "count": 1, "offset": [80.0, 12.0], "face": "gz", "density": false},
+    {"family": "factory", "count": 1, "offset": [10.0, 110.0], "face": "gz", "density": false, "prob": 0.85},
+    {"family": "grain_elevator", "count": 1, "offset": [150.0, 95.0], "face": "gz", "density": false},
+    {"family": "water_tower", "variants": ["v2"], "count": 1, "offset": [-150.0, 70.0], "face": "random", "density": false},
+    {"family": "pol_tank", "count": 2, "spacing": 30.0, "offset": [-210.0, 130.0], "face": "random", "prob": 0.8},
+    {"families": ["car_gaz_m20", "truck_gaz51", "truck_zis150"], "weights": [3, 2, 1], "count": 5, "spacing": 40.0, "offset": [0.0, -40.0], "face": "along", "yaw_jitter": 0.15},
+    {"family": "utility_pole", "count": 7, "spacing": 40.0, "offset": [0.0, -55.0], "face": "along", "yaw_jitter": 0.0, "flip_last": true, "density": false},
+    {"kind": "scatter", "families": ["dry_grass", "sagebrush", "desert_brush"], "weights": [4, 2, 2], "count": 24, "area": [320.0, 200.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "military_park",
+   "psi": [30.0, 15.0, 8.0, 4.0, 2.0],
+   "phi": [-24.0],
+   "phi_step": -5.0,
+   "rows": [
+    {"families": ["tank_t54", "tank_t34"], "count": 6, "spacing": 14.0, "face": "mix", "yaw_jitter": 0.1},
+    {"family": "apc_btr152", "count": 4, "spacing": 12.0, "offset": [0.0, 26.0], "face": "mix", "yaw_jitter": 0.1},
+    {"family": "howitzer_m30", "count": 4, "spacing": 12.0, "offset": [0.0, -24.0], "face": "gz", "yaw_jitter": 0.2},
+    {"families": ["truck_gaz51", "truck_zis150"], "count": 4, "spacing": 10.0, "offset": [0.0, 50.0], "face": "side", "yaw_jitter": 0.1},
+    {"kind": "scatter", "families": ["dry_grass", "sagebrush", "stone_scatter"], "weights": [3, 2, 1], "count": 16, "area": [160.0, 120.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "airfield",
+   "psi": [5.0, 2.5, 1.2],
+   "phi": [96.0],
+   "phi_step": 6.0,
+   "rows": [
+    {"sequence": ["aircraft_tu4", "aircraft_il28", "aircraft_mig15", "heli_mi4"], "count": 4, "spacing": 62.0, "face": "random", "jitter": [8.0, 10.0]},
+    {"family": "aircraft_il28", "count": 1, "offset": [-45.0, -70.0], "face": "random", "jitter": [10.0, 8.0], "density": false},
+    {"family": "heli_mi4", "count": 1, "offset": [45.0, -70.0], "face": "random", "jitter": [10.0, 8.0], "density": false},
+    {"family": "hangar", "count": 2, "spacing": 52.0, "offset": [0.0, 95.0], "face": "gz", "yaw_jitter": 0.03},
+    {"family": "pol_tank", "count": 1, "offset": [150.0, 110.0], "face": "random", "density": false},
+    {"family": "lpg_tank", "count": 3, "spacing": 6.0, "offset": [-140.0, 100.0], "face": "random"},
+    {"families": ["truck_gaz51", "truck_zis150"], "count": 2, "spacing": 10.0, "offset": [-60.0, 60.0], "face": "side"},
+    {"kind": "scatter", "families": ["dry_grass", "sagebrush"], "count": 16, "area": [300.0, 220.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "rail_line",
+   "psi": [15.0],
+   "phi": [-46.0],
+   "rows": [
+    {"family": "truss_bridge", "variants": ["v0"], "count": 1, "axis": "radial", "face": "along", "yaw_jitter": 0.0, "density": false},
+    {"family": "track_section", "count": 36, "spacing": 12.5, "axis": "radial", "face": "across", "yaw_jitter": 0.0, "skip_center": 52.0, "density": false, "check": false},
+    {"family": "rail_wagon", "count": 3, "spacing": 9.0, "axis": "radial", "face": "across", "yaw_jitter": 0.0, "lift": 4.2, "density": false, "check": false, "occupy": false},
+    {"kind": "train", "families": ["loco_steam", "loco_tender", "rail_wagon", "rail_wagon", "rail_wagon", "rail_wagon"], "gap": 1.2, "axis": "radial", "offset": [0.0, 130.0], "face": "across", "yaw_jitter": 0.0, "lift": 0.66, "check": false, "occupy": false},
+    {"kind": "train", "families": ["rail_wagon", "rail_wagon", "rail_wagon"], "gap": 1.2, "axis": "radial", "offset": [0.0, -120.0], "face": "across", "yaw_jitter": 0.0, "lift": 0.66, "check": false, "occupy": false}
+   ]
+  },
+  {
+   "name": "road_bridge",
+   "psi": [8.0],
+   "phi": [122.0],
+   "rows": [
+    {"family": "concrete_bridge", "variants": ["v0"], "count": 1, "axis": "radial", "face": "along", "yaw_jitter": 0.0, "density": false},
+    {"families": ["car_gaz_m20", "car_us", "truck_gaz51"], "count": 3, "spacing": 13.0, "axis": "radial", "offset": [2.0, 0.0], "face": "across", "yaw_jitter": 0.08, "lift": 4.5, "density": false, "check": false, "occupy": false},
+    {"families": ["car_gaz_m20", "truck_zis150"], "count": 3, "spacing": 25.0, "axis": "radial", "offset": [-2.0, 95.0], "face": "across", "yaw_jitter": 0.1}
+   ]
+  },
+  {
+   "name": "forest_plot",
+   "psi": [2.5],
+   "phi": [-132.0],
+   "rows": [
+    {"kind": "grid", "family": "pine", "grid": [16, 9], "spacing": [6.1, 5.3], "stagger": true, "face": "gz", "yaw_jitter": 0.6, "jitter": [0.6, 0.6], "check": false},
+    {"kind": "scatter", "families": ["dry_grass", "fallen_log", "tree_stump"], "weights": [4, 1, 1], "count": 18, "area": [160.0, 120.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "pine_lines",
+   "psi": [4.0, 3.4, 3.0, 2.0, 1.7, 1.5],
+   "phi": [-124.0, -140.0],
+   "rows": [
+    {"family": "pine", "count": 1, "face": "gz", "yaw_jitter": 0.6, "density": false}
+   ]
+  },
+  {
+   "name": "instrument_line",
+   "psi": [100.0, 60.0, 40.0, 25.0, 15.0, 10.0, 7.0, 5.0, 3.0, 2.0, 1.5, 1.0, 0.7],
+   "phi": [12.0, -168.0],
+   "rows": [
+    {"family": "instrument_station", "count": 2, "spacing": 7.0, "face": "gz", "yaw_jitter": 0.05, "density": false}
+   ]
+  },
+  {
+   "name": "camera_towers",
+   "psi": [6.0, 4.5],
+   "phi": [140.0, -150.0],
+   "rows": [
+    {"family": "camera_tower", "count": 1, "face": "gz", "yaw_jitter": 0.1, "density": false},
+    {"family": "instrument_station", "count": 2, "spacing": 8.0, "offset": [0.0, 14.0], "face": "gz"}
+   ]
+  },
+  {
+   "name": "geese",
+   "psi": [40.0, 25.0],
+   "phi": [36.0, -36.0, 176.0],
+   "rows": [
+    {"family": "gusak", "count": 1, "face": "gz", "yaw_jitter": 0.02, "density": false}
+   ]
+  },
+  {
+   "name": "observation_bunkers",
+   "psi": [60.0, 30.0],
+   "phi": [-156.0, 160.0, 66.0],
+   "rows": [
+    {"family": "bunker", "count": 1, "face": "gz", "yaw_jitter": 0.03, "density": false}
+   ]
+  },
+  {
+   "name": "far_shot_towers",
+   "psi": [3.0, 1.2],
+   "phi": [118.0, -112.0],
+   "rows": [
+    {"family": "shot_tower", "variants": ["h91", "h152", "h122"], "count": 1, "face": "random", "density": false}
+   ]
+  },
+  {
+   "name": "bunker_infra_left",
+   "anchor": "bunker",
+   "pos": [[-520.0, 1150.0]],
+   "rows": [
+    {"family": "water_tower", "variants": ["v0", "v1"], "count": 1, "face": "random", "density": false},
+    {"family": "camera_tower", "variants": ["v0", "v1"], "count": 1, "offset": [45.0, 25.0], "face": "gz", "density": false},
+    {"family": "bunker", "variants": ["v2"], "count": 1, "offset": [-40.0, -25.0], "face": "gz", "density": false},
+    {"family": "utility_pole", "count": 7, "spacing": 40.0, "axis": "radial", "offset": [20.0, 40.0], "face": "along", "yaw_jitter": 0.0, "flip_last": true, "density": false},
+    {"family": "chainlink_fence", "count": 4, "spacing": 30.0, "offset": [0.0, -55.0], "face": "along", "yaw_jitter": 0.0, "density": false},
+    {"family": "truck_utility_us", "count": 1, "offset": [25.0, -30.0], "face": "side", "density": false},
+    {"family": "lpg_tank", "count": 2, "spacing": 6.0, "offset": [-35.0, 30.0], "face": "random"},
+    {"family": "instrument_station", "count": 3, "spacing": 10.0, "offset": [0.0, -80.0], "face": "gz"},
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "rock_cluster"], "weights": [3, 2, 3, 1], "count": 30, "area": [260.0, 220.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "bunker_infra_right",
+   "anchor": "bunker",
+   "pos": [[560.0, 1350.0]],
+   "rows": [
+    {"family": "hangar", "variants": ["v2"], "count": 1, "face": "gz", "density": false},
+    {"family": "pol_tank", "count": 1, "offset": [60.0, 20.0], "face": "random", "density": false},
+    {"families": ["truck_gaz51", "truck_ford_f100"], "count": 2, "spacing": 9.0, "offset": [-35.0, 25.0], "face": "side"},
+    {"family": "camera_tower", "variants": ["v2", "v3"], "count": 1, "offset": [-60.0, -30.0], "face": "gz", "density": false},
+    {"family": "utility_pole", "count": 6, "spacing": 40.0, "offset": [0.0, -45.0], "face": "along", "yaw_jitter": 0.0, "flip_last": true, "density": false},
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "joshua_tree", "rock_cluster"], "weights": [3, 2, 3, 1, 1], "count": 30, "area": [280.0, 220.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "bunker_near_post",
+   "about": "the forward post 1 km out, inside the binocular view: blockhouse, camera tower across the line, trucks, instruments, fence, lamps",
+   "anchor": "bunker",
+   "min_gl": 6000.0,
+   "pos": [[-60.0, 1000.0]],
+   "rows": [
+    {"family": "block_house", "count": 1, "face": "gz", "yaw_jitter": 0.05, "density": false},
+    {"family": "camera_tower", "variants": ["v0", "v1"], "count": 1, "offset": [-117.0, 0.0], "face": "gz", "density": false},
+    {"families": ["truck_utility_us", "truck_ford_f100", "truck_gaz51"], "count": 3, "spacing": 9.0, "offset": [32.0, 22.0], "face": "side", "yaw_jitter": 0.2, "density": false},
+    {"family": "instrument_station", "count": 3, "spacing": 9.0, "offset": [10.0, -40.0], "face": "gz", "density": false},
+    {"family": "chainlink_fence", "count": 3, "spacing": 24.0, "offset": [20.0, 38.0], "face": "along", "yaw_jitter": 0.0, "density": false, "check": false, "occupy": false},
+    {"family": "street_lamp", "count": 2, "spacing": 26.0, "offset": [10.0, 16.0], "face": "gz", "density": false},
+    {"family": "lpg_tank", "count": 2, "spacing": 6.0, "offset": [28.0, -14.0], "face": "random", "density": false},
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "rock_cluster", "joshua_tree"], "weights": [3, 2, 3, 1, 1], "count": 20, "area": [200.0, 160.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "bunker_compound",
+   "about": "staff housing 1.45 km out beside the line of sight, inside the binocular view (houses ~45 px): three lit houses with cars and lamps, a water tower (beacon) across the line, a camera tower, a blockhouse, trucks",
+   "anchor": "bunker",
+   "min_gl": 8000.0,
+   "pos": [[-80.0, 1450.0]],
+   "rows": [
+    {"family": "street", "variants": ["v1"], "count": 5, "spacing": 30.0, "offset": [0.0, -18.0], "face": "along", "yaw_jitter": 0.0, "check": false, "occupy": false, "flat": true, "density": false},
+    {"kind": "lot", "count": 3, "spacing": 32.0, "offset": [0.0, 10.0], "density": false, "members": [
+     {"families": ["frame_house", "ranch_house", "brick_house", "block_house"], "weights": [4, 3, 2, 1], "variants": ["v0", "v0", "v0", "v1", "v2", "v3"], "offset": [0.0, 0.0], "face": "gz", "yaw_jitter": 0.1, "jitter": [2.0, 3.0]},
+     {"families": ["car_us", "truck_ford_f100", "car_gaz_m20"], "weights": [4, 2, 1], "offset": [9.5, -10.0], "face": "gz_or_away", "yaw_jitter": 0.15, "prob": 0.75},
+     {"family": "mailbox", "offset": [-4.0, -17.0], "face": "gz", "yaw_jitter": 0.1, "prob": 0.8},
+     {"family": "picket_fence", "offset": [-3.0, -14.5], "face": "along", "yaw_jitter": 0.04, "prob": 0.6, "check": false, "occupy": false}
+    ]},
+    {"family": "street_lamp", "count": 3, "spacing": 32.0, "offset": [16.0, -12.0], "face": "gz", "yaw_jitter": 0.03, "density": false},
+    {"family": "water_tower", "variants": ["v0", "v2"], "count": 1, "offset": [-158.0, 60.0], "face": "random", "density": false},
+    {"family": "camera_tower", "variants": ["v2", "v3"], "count": 1, "offset": [70.0, -35.0], "face": "gz", "density": false},
+    {"family": "block_house", "count": 1, "offset": [-132.0, -45.0], "face": "gz", "density": false},
+    {"families": ["truck_gaz51", "truck_zis150", "truck_utility_us"], "count": 2, "spacing": 10.0, "offset": [62.0, 42.0], "face": "side", "yaw_jitter": 0.25, "density": false},
+    {"family": "lpg_tank", "count": 1, "offset": [85.0, 60.0], "face": "random", "density": false},
+    {"family": "flagpole", "count": 1, "offset": [-38.0, -28.0], "face": "random", "density": false},
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "rock_cluster", "joshua_tree"], "weights": [3, 2, 3, 1, 1], "count": 40, "area": [320.0, 260.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "bunker_town_edge",
+   "about": "a roadside group 2.6 km out on the other side of the line, inside the binocular view: gas station, five houses with lamps (houses ~28 px)",
+   "anchor": "bunker",
+   "min_gl": 9000.0,
+   "pos": [[140.0, 2600.0]],
+   "rows": [
+    {"family": "street", "variants": ["v0"], "count": 7, "spacing": 30.0, "offset": [-10.0, 6.0], "face": "along", "yaw_jitter": 0.0, "check": false, "occupy": false, "flat": true, "density": false},
+    {"family": "gas_station", "count": 1, "offset": [60.0, -10.0], "face": "gz", "yaw_jitter": 0.05, "density": false},
+    {"kind": "lot", "count": 5, "spacing": 30.0, "offset": [-20.0, 30.0], "density": false, "members": [
+     {"families": ["frame_house", "ranch_house", "brick_house", "block_house"], "weights": [4, 3, 2, 1], "variants": ["v0", "v0", "v0", "v1", "v2", "v3"], "offset": [0.0, 0.0], "face": "gz", "yaw_jitter": 0.1, "jitter": [3.0, 3.0]},
+     {"families": ["car_us", "truck_ford_f100", "car_gaz_m20"], "weights": [4, 2, 1], "offset": [9.5, -10.0], "face": "gz_or_away", "yaw_jitter": 0.15, "prob": 0.75},
+     {"family": "mailbox", "offset": [-4.0, -17.0], "face": "gz", "yaw_jitter": 0.1, "prob": 0.8},
+     {"family": "picket_fence", "offset": [-3.0, -14.5], "face": "along", "yaw_jitter": 0.04, "prob": 0.6, "check": false, "occupy": false}
+    ]},
+    {"family": "street_lamp", "count": 5, "spacing": 30.0, "offset": [-35.0, 12.0], "face": "gz", "density": false},
+    {"family": "utility_building", "count": 1, "offset": [-125.0, 60.0], "face": "gz", "density": false},
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "rock_cluster", "joshua_tree"], "weights": [3, 2, 3, 1, 1], "count": 40, "area": [320.0, 260.0], "face": "random"}
+   ]
+  },
+  {
+   "name": "outer_ring_towns",
+   "about": "house rows at the 1 and 0.5 psi rings close to the bunker's line of sight (in the binocular view; the lights go out ring by ring)",
+   "psi": [1.0, 0.5],
+   "phi": [7.0, -9.0],
+   "rows": [
+    {"family": "street", "variants": ["v1"], "count": 6, "spacing": 30.0, "offset": [0.0, -12.0], "face": "along", "yaw_jitter": 0.0, "check": false, "occupy": false, "flat": true, "density": false},
+    {"kind": "lot", "count": 5, "spacing": 30.0, "offset": [0.0, 0.0], "density": false, "members": [
+     {"families": ["frame_house", "ranch_house", "brick_house", "block_house"], "weights": [4, 3, 2, 1], "variants": ["v0", "v0", "v0", "v1", "v2", "v3"], "offset": [0.0, 0.0], "face": "gz", "yaw_jitter": 0.1, "jitter": [3.0, 3.0]},
+     {"families": ["car_us", "truck_ford_f100", "car_gaz_m20"], "weights": [4, 2, 1], "offset": [9.5, -10.0], "face": "gz_or_away", "yaw_jitter": 0.15, "prob": 0.75},
+     {"family": "mailbox", "offset": [-4.0, -17.0], "face": "gz", "yaw_jitter": 0.1, "prob": 0.8},
+     {"family": "picket_fence", "offset": [-3.0, -14.5], "face": "along", "yaw_jitter": 0.04, "prob": 0.6, "check": false, "occupy": false}
+    ]},
+    {"family": "street_lamp", "count": 5, "spacing": 30.0, "offset": [15.0, -22.0], "face": "gz", "density": false},
+    {"family": "utility_pole", "count": 5, "spacing": 40.0, "offset": [0.0, 30.0], "face": "along", "yaw_jitter": 0.0, "flip_last": true, "density": false}
+   ]
+  },
+  {
+   "name": "desert",
+   "psi": [80.0, 40.0, 20.0, 12.0, 8.0, 5.0, 3.5, 2.5, 1.8, 1.2, 0.8, 0.5],
+   "phi": [-165.0, -135.0, -105.0, -75.0, -45.0, -15.0, 15.0, 45.0, 75.0, 105.0, 135.0, 165.0],
+   "phi_step": 9.0,
+   "rows": [
+    {"kind": "scatter", "families": ["sagebrush", "desert_brush", "dry_grass", "rock_cluster", "stone_scatter", "boulder", "juniper", "joshua_tree", "tree_stump", "fallen_log"], "weights": [8, 6, 10, 2, 2, 0.6, 1.6, 1.6, 0.4, 0.3], "count": 44, "area": [260.0, 180.0], "face": "gz", "yaw_jitter": 0.5}
+   ]
+  },
+  {
+   "name": "flags_cue_street_a",
+   "about": "flags and windsocks come last so they never change the placement before them (one random stream)",
+   "psi": [10.0, 5.1, 2.6, 1.0],
+   "phi": [55.0],
+   "phi_step": 8.0,
+   "rows": [
+    {"family": "flagpole", "variants": ["v0"], "count": 1, "offset": [-62.0, 9.0], "face": "random", "density": false}
+   ]
+  },
+  {
+   "name": "flags_cue_street_b",
+   "psi": [7.0, 4.0, 1.7, 0.5],
+   "phi": [-62.0],
+   "phi_step": -8.0,
+   "rows": [
+    {"family": "flagpole", "variants": ["v0"], "count": 1, "offset": [-80.0, 30.0], "face": "random", "density": false}
+   ]
+  },
+  {
+   "name": "flags_airfield",
+   "psi": [5.0, 2.5, 1.2],
+   "phi": [96.0],
+   "phi_step": 6.0,
+   "rows": [
+    {"family": "flagpole", "variants": ["v1"], "count": 2, "spacing": 180.0, "offset": [0.0, -45.0], "face": "random", "density": false}
+   ]
+  },
+  {
+   "name": "flags_instrument_line",
+   "psi": [100.0, 60.0, 40.0, 25.0, 15.0, 10.0, 7.0, 5.0, 3.0, 2.0, 1.5, 1.0, 0.7],
+   "phi": [12.0, -168.0],
+   "rows": [
+    {"family": "flagpole", "variants": ["v2"], "count": 1, "offset": [9.0, 0.0], "face": "random", "density": false}
+   ]
+  },
+  {
+   "name": "flags_bunker",
+   "anchor": "bunker",
+   "pos": [[-520.0, 1150.0]],
+   "rows": [
+    {"family": "flagpole", "variants": ["v0"], "count": 1, "offset": [-15.0, 30.0], "face": "random", "density": false}
+   ]
+  }
+ ]
+}

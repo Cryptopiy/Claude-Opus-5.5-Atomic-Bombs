@@ -79,17 +79,10 @@ void vertex() {
 	v_world = VERTEX;
 }
 
-float hash12(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
-}
-
+// An integer hash is stable at the large world-space indices on the far
+// side of the valley. Keep the octaves independent of grid alignment.
 float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+	return 0.5 + 0.5 * t_value_noise(p);
 }
 
 // Coverage of a band |d| < hw box-filtered over the pixel footprint fw (in d units): stays exact
@@ -98,6 +91,8 @@ float band_cov(float d, float hw, float fw) {
 	fw = max(fw, 1e-4);
 	return clamp((min(d + 0.5 * fw, hw) - max(d - 0.5 * fw, -hw)) / fw, 0.0, 1.0);
 }
+
+#include "res://shaders/observation_ground.gdshaderinc"
 
 float road_mask(vec2 xz) {
 	// Main range road along the corridor and a few cross roads.
@@ -195,15 +190,30 @@ void fragment() {
 	rock_m = max(rock_m, smoothstep(0.25, 0.45, slope));
 	vec3 rk = mix(rock, rock_dark, clamp(0.5 + 0.8 * meso, 0.0, 1.0));
 	col = mix(col, rk, rock_m);
+	col = desert_stone(xz, col, fpa, mm, n);
 	// roads (box-filtered: a sub-pixel road far away is a faint line, not a dark stripe)
 	float road = road_mask(xz) * (1.0 - mm);
-	col = mix(col, vec3(0.30, 0.28, 0.26), road * 0.8);
+	col = mix(col, vec3(0.085, 0.078, 0.073), road * 0.8);
+	vec3 emis = vec3(0.0);
+	if (observation_road) {
+		access_road(xz, fwv, col, n, emis);
+	}
 	// snow (Novaya Zemlya preset)
 	float snow = g_snow * clamp(1.0 - slope * 1.6 + 0.3 * meso, 0.0, 1.0);
-	col = mix(col, vec3(0.86, 0.89, 0.93), snow);
+	if (snow > 0.0) {
+		float drifts = (vnoise(xz * 0.037 + vec2(1.7, 7.3)) - 0.5) * k1;
+		if (observation_road) {
+			// Grading leaves snow on the shoulders and dirty windrows along
+			// the verge. The two lanes and their lights stay legible in winter.
+			float u = xz.x + 16.0 - 0.095*xz.y;
+			float cleared = band_cov(u, 3.8, fwidth(u)+0.4) * band_cov(xz.y + 448.3, 492.3, fwv.y);
+			snow *= 1.0 - cleared * (0.95 - 0.07*drifts);
+		}
+		vec3 crust = vec3(0.51, 0.575, 0.65) * (0.98 + drifts * 0.21);
+		col = mix(col, crust + col*0.21, snow * 0.92);
+	}
 
 	float rough = mix(0.95, 0.75, snow);
-	vec3 emis = vec3(0.0);
 	// blast traces: scorch, trinitite, glowing ground
 	if (g_blast_age >= 0.0) {
 		float r = length(xz - g_blast_center.xz);
@@ -224,13 +234,17 @@ void fragment() {
 			// snow melts in the burn zone
 			col = mix(col, col * 0.7, burn * g_snow * 0.5);
 		}
-		if (g_crater.x > 0.0) {
+		if (g_crater.x > 0.001 && g_crater.w > 0.001) {
 			float x = r / g_crater.x;
+			// fresh, darker subsoil in the bowl and in a rayed ejecta apron out to ~3 crater radii
+			// (v2.0's apron had nearly the desert's own colour: the crater vanished once the dust
+			// had cleared, c1 review)
 			float in_c = (1.0 - smoothstep(0.85, 1.05, x)) * g_crater.w;
-			col = mix(col, vec3(0.30, 0.25, 0.20) * (0.8 + 0.4 * vnoise(xz * 0.2)), in_c * 0.75);
-			// ejecta blanket
-			float ej = smoothstep(0.9, 1.1, x) * exp(-max(x - 1.0, 0.0) * 1.2) * g_crater.w;
-			col = mix(col, vec3(0.50, 0.42, 0.33), ej * 0.6);
+			col = mix(col, vec3(0.22, 0.18, 0.14) * (0.8 + 0.4 * vnoise(xz * (2.5 / g_crater.x))), in_c * 0.85);
+			vec2 dn = (xz - g_blast_center.xz) / max(r, 1e-3);
+			float rays = 0.45 + 0.75 * vnoise(dn * 6.0 + vec2(x * 0.15)) * vnoise(dn * 15.0 + vec2(5.0 + x * 0.4));
+			float ej = smoothstep(0.85, 1.05, x) * exp(-max(x - 1.0, 0.0) * 1.1) * g_crater.w;
+			col = mix(col, vec3(0.33, 0.27, 0.20) * (0.85 + 0.3 * vnoise(xz * (4.0 / g_crater.x))), clamp(ej * rays, 0.0, 1.0) * 0.75);
 		}
 		// dust scoured by the shock front
 		if (g_shock.y > 0.0) {
@@ -271,7 +285,23 @@ void fragment() {
 		col = mix(col, col * 0.55, shore);
 	}
 
-	FOG = atm_fog(CAMERA_POSITION_WORLD, wp);
+	vec4 sky_fog = atm_fog(CAMERA_POSITION_WORLD, wp);
+	// Distant shoulders of the basin are in shade. Keep the low strip of
+	// terrain from becoming a saturated ribbon between the distant ridges.
+	float rim = smoothstep(520.0, 3900.0, dist) * (1.0-smoothstep(290.0,3600.0,CAMERA_POSITION_WORLD.y));
+	if (rim > 0.0) {
+		vec3 ray = normalize(wp-CAMERA_POSITION_WORLD);
+		float twilight = 1.0-smoothstep(0.05,0.27,g_fog_sun.w);
+		vec3 shade = mix(vec3(0.35,0.435,0.548),vec3(0.049,0.061,0.083),twilight);
+		shade = mix(vec3(0.0071,0.0105,0.021),shade,smoothstep(-0.15,0.02,g_fog_sun.w));
+		shade = mix(shade,vec3(0.0056,0.009,0.015),g_night);
+		vec3 glow_air = max(sky_fog.rgb - (atm_haze_color(ray)-atm_flash_sky(ray))*g_exposure,vec3(0.0));
+		float basin = smoothstep(1800.0,9800.0,dist);
+		float w = rim * mix(0.47,1.0,basin);
+		sky_fog.rgb = mix(sky_fog.rgb,shade*g_exposure+glow_air,rim);
+		sky_fog.a = max(sky_fog.a, w * (1.0 - smoothstep(100.0,1600.0,wp.y)));
+	}
+	FOG = sky_fog;
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	SPECULAR = 0.3;
@@ -280,20 +310,72 @@ void fragment() {
 }
 
 void light() {
-	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	vec3 l = LIGHT;
+	vec3 lcol = LIGHT_COLOR;
 	float att = ATTENUATION;
-	if (LIGHT_IS_DIRECTIONAL) {
-		att *= 1.0 - v_cloud_shadow;
+	float low = 0.0;
+	// the fireball key light (Explosion.fire_key): it carries the irradiance at the camera along the
+	// camera ray; here it is turned toward the ball and scaled to the irradiance at this point
+	bool fire = LIGHT_IS_DIRECTIONAL && g_fb_light.w > 0.0
+			&& dot(LIGHT, normalize((VIEW_MATRIX * vec4(g_fb_light.xyz, 0.0)).xyz)) > 0.99999;
+	// the near-field shadow light (Explosion.fire_light): an omni at the ball with no energy of its own
+	// whose shadow map (radial shadows of everything around ground zero) replaces the key's there
+	// (it sits g_fb_shadow.w above the ball's centre: a flame centred on the ground is lifted to half its
+	// radius, or the ground would lie in the seam plane of its dual-paraboloid map)
+	bool fire_near = false;
+	vec3 fl_pos = g_fireball.xyz + vec3(0.0, g_fb_shadow.w, 0.0);
+	if (!LIGHT_IS_DIRECTIONAL && g_fb_shadow.x > 0.0 && g_fb_light.w > 0.0
+			&& max(LIGHT_COLOR.r, max(LIGHT_COLOR.g, LIGHT_COLOR.b)) < 1e-4) {
+		fire_near = dot(LIGHT, normalize((VIEW_MATRIX * vec4(fl_pos - v_world, 0.0)).xyz)) > 0.9995;
 	}
+	if (fire || fire_near) {
+		vec3 lw;
+		float e = atm_fb_irradiance(v_world, lw);
+		l = normalize((VIEW_MATRIX * vec4(lw, 0.0)).xyz);
+		float e_ref = max(g_fb_irr.w, 1e-12);
+		float wn = atm_fb_near_w(v_world);
+		if (fire) {
+			// the key's shadow map is cast along the camera ray: it holds only where the directions agree
+			att = mix(1.0, att, smoothstep(0.9945, 0.9994, dot(l, LIGHT))) * (1.0 - wn);
+			lcol *= (e * atm_fb_knee(e)) / (e_ref * atm_fb_knee(e_ref));
+		} else {
+			// ATTENUATION = range window (omni_attenuation 0) x shadow: keep the shadow only
+			vec3 to_fl = fl_pos - v_world;
+			float dn = length(to_fl) / g_fb_shadow.x;
+			float win = max(1.0 - dn * dn * dn * dn, 0.0);
+			float sh = clamp(ATTENUATION / max(win * win, 1e-3), 0.0, 1.0);
+			// below ~1 degree of elevation a shadow-map texel spans tens of metres of ground: no
+			// self-shadowing of the ground there
+			sh = mix(1.0, sh, smoothstep(0.005, 0.02, normalize(to_fl).y));
+			att = sh * wn;
+			// the light the key would carry here (LIGHT_COLOR = linear colour x energy x PI x the
+			// camera exposure, which Godot folds into lit shading)
+			lcol = g_fb_irr.rgb / e_ref * (ATM_SUN_ENERGY * PI * e * atm_fb_knee(e) * g_exposure);
+		}
+		low = 1.0 - smoothstep(0.03, 0.3, lw.y);
+		fire = true;
+	} else if (LIGHT_IS_DIRECTIONAL) {
+		att *= 1.0 - v_cloud_shadow;
+		low = 1.0 - smoothstep(0.03, 0.3, g_sun_dir.y);
+	}
+	float ndl = clamp(dot(NORMAL, l), 0.0, 1.0);
 	// Wrap for soft terminators on dunes. A grazing sun also lights the grain tops and ripple
 	// faces of sand far more than Lambert's N.L of the mean surface (particulate surfaces behave
 	// closer to Lommel-Seeliger), so a low sun gets more wrap: warm sand at dawn, not a magenta
 	// plane lit only by the blue sky.
-	float low = LIGHT_IS_DIRECTIONAL ? 1.0 - smoothstep(0.03, 0.3, g_sun_dir.y) : 0.0;
 	float w_off = mix(0.15, 0.25, low);
-	float wrap = clamp((dot(NORMAL, LIGHT) + w_off) / (1.0 + w_off), 0.0, 1.0);
-	DIFFUSE_LIGHT += mix(ndl, wrap, 0.3 + 0.2 * low) * att * LIGHT_COLOR / PI;
-	vec3 h = normalize(VIEW + LIGHT);
+	float wrap = clamp((dot(NORMAL, l) + w_off) / (1.0 + w_off), 0.0, 1.0);
+	float diff = mix(ndl, wrap, 0.3 + 0.2 * low);
+	if (fire) {
+		// The fireball is a low, nearly horizontal source over a flat desert seen at grazing angles:
+		// a particulate surface (Lommel-Seeliger, 2 mu0 / (mu0 + mu), = Lambert at normal incidence
+		// and view) returns far more of a grazing light toward a grazing view than Lambert's mu0
+		float mu = max(dot(NORMAL, VIEW), 0.02);
+		float ls = 2.0 * ndl / (ndl + mu);
+		diff = mix(diff, ls, 0.5);
+	}
+	DIFFUSE_LIGHT += diff * att * lcol / PI;
+	vec3 h = normalize(VIEW + l);
 	float spec = pow(clamp(dot(NORMAL, h), 0.0, 1.0), 24.0) * 0.04;
-	SPECULAR_LIGHT += spec * att * LIGHT_COLOR * ndl;
+	SPECULAR_LIGHT += spec * att * lcol * ndl;
 }

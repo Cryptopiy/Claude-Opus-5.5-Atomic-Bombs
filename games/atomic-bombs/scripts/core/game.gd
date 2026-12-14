@@ -34,10 +34,12 @@ var snow_override := -1            # -1 auto (per bomb), 0 off, 1 on
 
 var is_movie := false
 var is_test_rig := false
+var comfort := preload("res://scripts/core/comfort_preferences.gd").new()
 
 
 func _init() -> void:
 	is_movie = OS.has_feature("movie")
+	comfort.apply_args()
 	_load_data()
 
 
@@ -60,7 +62,8 @@ func _load_data() -> void:
 
 ## Historical humidity of the bomb's test site (Pacific atolls / Hiroshima humid, Nevada dry).
 func site_humidity(b: Dictionary) -> float:
-	return float(b.get("profile", {}).get("site_humidity", 0.35))
+	var ov := ExplosionProfile.load_v2_overrides(String(b.get("id", "")))
+	return float(ov.get("site_humidity", b.get("profile", {}).get("site_humidity", 0.35)))
 
 
 func bomb(i: int = -1) -> Dictionary:
@@ -121,3 +124,22 @@ func ambient_level() -> float:
 		TimeOfDay.PREDAWN:
 			return 0.15
 	return 1.0
+
+
+static func _queue_marker() -> void:
+	pass
+
+
+func _exit_tree() -> void:
+	# Godot 4.7.2 issue 126038. Shader specializations can outlast a short
+	# movie or screenshot run. The pool must leave its low-priority backlog
+	# before script shutdown. Our marker follows all earlier jobs in that FIFO.
+	# Waiting here, at autoload exit, covers the window close button as well
+	# as explicit quit(), without adding frames to an offline movie.
+	var before := Time.get_ticks_msec()
+	var ticket := WorkerThreadPool.add_task(_queue_marker,false,"Drain background queue")
+	var result := WorkerThreadPool.wait_for_task_completion(ticket)
+	if result != OK:
+		push_error("Background shutdown marker failed "+error_string(result))
+	if Args.has("trace_boot"):
+		print("BOOTMARK ms=%d step=background_drained wait_ms=%d"%[Time.get_ticks_msec(),Time.get_ticks_msec()-before])

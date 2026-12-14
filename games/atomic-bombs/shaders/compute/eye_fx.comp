@@ -1,0 +1,186 @@
+// v2 eye / camera effects on the HDR colour buffer (after transparent geometry, before the tone
+// mapper and glow):
+//  * veiling glare of the fireball: Stiles-Holladay disability glare L_v = K * E / theta^2 (E =
+//    fireball luminance x solid angle, theta in degrees) with a ciliary-corona streak pattern,
+//    occluded by whatever stands in front of the ball (tested at 9 points of its disc)
+//  * retinal after-image anchored on the direction of the flash: a short positive (warm) image,
+//    then a long negative (dark, blue-violet) one
+//  * a short lateral chromatic aberration right after the flash
+// Everything is driven by explosion age on the CPU (EyeFX.set_state), so renders are deterministic.
+
+#define PI_ 3.14159265358979
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std140) uniform EyeParams {
+	mat4 inv_proj;      // depth NDC -> view
+	mat4 cam_basis;     // view -> world rotation
+	mat4 view_proj;     // (world - camera) -> clip
+	vec4 sizes;         // xy full size
+	vec4 fb_rel;        // fireball centre relative to the camera, w = radius (m)
+	vec4 fb_glare;      // x glare gain (0 = off), y exposed physical luminance of the ball (CPU),
+	                    // z 1 = always visible (a source the buffer does not show), w corona streaks
+	vec4 ai_dir;        // after-image anchor direction (world), w = angular radius (rad)
+	vec4 ai;            // x positive amount, y negative amount, z chromatic aberration (px at 1080p), w glare knee
+	vec4 misc;          // x streak rotation, y glare constant K, z min angle (deg), w unused
+} E;
+
+layout(rgba16f, set = 0, binding = 1) uniform restrict image2D color_img;
+layout(set = 0, binding = 2) uniform sampler2D depth_tex;
+layout(set = 0, binding = 3) uniform sampler2D copy_tex;
+
+vec3 view_dir(vec2 uv) {
+	vec4 v = E.inv_proj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	v.xyz /= v.w;
+	return normalize(mat3(E.cam_basis) * v.xyz);
+}
+
+float scene_dist(vec2 uv) {
+	float depth = textureLod(depth_tex, uv, 0.0).r;
+	if (depth <= 0.0) {
+		return 1e12;
+	}
+	vec4 vp = E.inv_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	vp.xyz /= vp.w;
+	return length(vp.xyz);
+}
+
+vec2 project(vec3 rel, out bool ok) {
+	vec4 c = E.view_proj * vec4(rel, 1.0);
+	ok = c.w > 0.0;
+	return (c.xy / max(c.w, 1e-6)) * 0.5 + 0.5;
+}
+
+float hash1(float x) {
+	return fract(sin(x * 127.1) * 43758.5453);
+}
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 fsize = ivec2(E.sizes.xy);
+	if (px.x >= fsize.x || px.y >= fsize.y) {
+		return;
+	}
+	vec2 uv = (vec2(px) + 0.5) / E.sizes.xy;
+	vec4 col = imageLoad(color_img, px);
+
+	// ---- chromatic aberration (lateral: red out, blue in, growing toward the edges)
+	if (E.ai.z > 0.0) {
+		vec2 c = uv - 0.5;
+		vec2 off = c * (E.ai.z * E.sizes.y / 1080.0) / E.sizes.xy * 2.0;
+		col.r = textureLod(copy_tex, uv + off, 0.0).r;
+		col.b = textureLod(copy_tex, uv - off, 0.0).b;
+	}
+
+	vec3 rd = view_dir(uv);
+	// ---- fireball veiling glare (Stiles-Holladay, L_v = K E / theta_deg^2 with E = L_s * Omega).
+	// The source luminance L_s is the ball's physical (exposed, uncompressed) luminance from the CPU
+	// (fb_glare.y): the HDR buffer holds the volume's display-compressed ball, which is no measure of
+	// the light the eye receives. The buffer is sampled at points of the disc only for visibility
+	// (depth test: terrain, objects; brightness: smoke in front of the ball), colour and the displayed
+	// ball luminance that bounds the veil. The veil falls off as 1/theta^2 from the limb (no edge) and
+	// is soft-kneed at 30 % of the displayed ball (and ai.w).
+	if (E.fb_glare.x > 0.0 && E.fb_rel.w > 0.0 && E.fb_glare.y > 1.0) {
+		float D = length(E.fb_rel.xyz);
+		vec3 fd = E.fb_rel.xyz / max(D, 1e-3);
+		float ang_r = asin(clamp(E.fb_rel.w / max(D, 1e-3), 0.0, 0.999));
+		float theta = 2.0 * asin(clamp(0.5 * length(rd - fd), 0.0, 1.0));
+		vec3 side = normalize(cross(fd, vec3(0.0, 1.0, 0.0)) + vec3(1e-5));
+		vec3 upv = cross(side, fd);
+		vec3 ls = vec3(0.0);
+		float nvis = 0.0;
+		float non = 0.0;
+		for (int k = 0; k < 9; k++) {
+			float rr = k == 0 ? 0.0 : (k < 5 ? 0.45 : 0.8) * E.fb_rel.w;
+			float an = float(k) * 1.5708 + (k < 5 ? 0.0 : 0.7854);
+			vec3 o = (side * cos(an) + upv * sin(an)) * rr;
+			bool ok2;
+			vec2 q = project(E.fb_rel.xyz + o, ok2);
+			if (!ok2 || any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) {
+				continue;
+			}
+			non += 1.0;
+			if (scene_dist(q) > D - E.fb_rel.w * 1.5) {
+				vec3 c = textureLod(copy_tex, q, 0.0).rgb;
+				// smoke or dust in front of the ball: the displayed ball is no longer bright
+				float w = smoothstep(0.6, 2.5, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+				ls += c * w;
+				nvis += w;
+			}
+		}
+		float vis;
+		vec3 tint;
+		// displayed luminance of the ball (the volume's compressed emission at its visible points);
+		// 4 where the buffer does not show it
+		float l_disp = 4.0;
+		if (E.fb_glare.z > 0.5) {
+			vis = 1.0;
+			tint = vec3(1.0, 0.85, 0.7) / 0.8775;
+		} else if (non > 0.0) {
+			vis = nvis / non;
+			float lsum = dot(ls, vec3(0.2126, 0.7152, 0.0722));
+			tint = nvis > 0.0 ? ls / max(lsum, 1e-6) : vec3(1.0);
+			l_disp = nvis > 0.0 ? max(lsum / nvis, 1.0) : 4.0;
+		} else {
+			// the ball is off screen: it still glares into the eye / lens
+			vis = 1.0;
+			tint = vec3(1.0, 0.85, 0.7) / 0.8775;
+		}
+		float over = (E.fb_glare.y - 1.0) * vis;
+		if (over > 0.0) {
+			// angular distance from the centre; over the disc the limb value (the veil the disc casts
+			// on itself is about as large as at its limb), faded below (see the disc term below). A
+			// source the buffer does not show (z = 1, Baker's lit water patch) is softened over its disc
+			// instead: no plateau with an edge
+			float th_deg = E.fb_glare.z > 0.5 ? degrees(sqrt(theta * theta + ang_r * ang_r))
+					: degrees(max(theta, ang_r));
+			th_deg = max(th_deg, E.misc.z);
+			float omega = 2.0 * PI_ * (1.0 - cos(ang_r));
+			float lv = E.misc.y * omega / (th_deg * th_deg);
+			// ciliary corona: fine, uneven radial lines close around the source. It is the eye's own
+			// scatter, so its extent is fixed on the retina (~0.7 deg at the naked-eye field of view of
+			// 75 deg) and shrinks in world angle behind the binoculars' magnification
+			vec3 sx = mat3(E.cam_basis)[0];
+			vec3 sy = mat3(E.cam_basis)[1];
+			vec2 dd = vec2(dot(rd - fd, sx), dot(rd - fd, sy));
+			float phi = atan(dd.y, dd.x) + E.misc.x;
+			float s = 0.0;
+			for (int k = 0; k < 3; k++) {
+				float n = 19.0 + float(k) * 17.0;
+				float ph = hash1(float(k) + 3.0) * 6.28;
+				s += pow(abs(cos(phi * n + ph)), 60.0) * (0.4 + 0.6 * hash1(floor(phi * n / 3.14159 + ph) + float(k) * 13.0));
+			}
+			float mag = clamp(0.767 / max(E.inv_proj[0][0], 1e-4), 1.0, 30.0);
+			float dth = degrees(max(theta - ang_r, 0.0)) * mag;
+			lv *= 1.0 + E.fb_glare.w * s * 1.2 * exp(-dth / 0.7) * smoothstep(0.0, 0.2, dth);
+			float g = over * lv * E.fb_glare.x;
+			// The veil stays consistent with the ball on screen (c2 review): it never exceeds 30 % of
+			// the displayed ball (soft), and over the visible disc it drops to 30 % of that, so the
+			// ball's structure reads through (physically the veil on the disc is a few % of its
+			// luminance); the limb blends smoothly.
+			float cap = min(E.ai.w, 0.3 * l_disp);
+			g = g / (1.0 + g / cap);
+			if (E.fb_glare.z < 0.5 && scene_dist(uv) > D - E.fb_rel.w * 1.5) {
+				// (only where this pixel shows the ball: not on the ground or smoke in front of it, and
+				// not for a source the buffer does not show, Baker's lit water patch)
+				g *= mix(0.3, 1.0, smoothstep(0.75 * ang_r, 1.2 * ang_r, theta));
+			}
+			col.rgb += tint * g;
+		}
+	}
+
+	// ---- after-image (retina): anchored on the flash direction, a soft Gaussian spot of the ball's
+	// angular size (ai_dir.w = its angular radius)
+	if (E.ai.x > 0.0 || E.ai.y > 0.0) {
+		float a = 2.0 * asin(clamp(0.5 * length(rd - E.ai_dir.xyz), 0.0, 1.0));
+		float sg = max(E.ai_dir.w, 1e-4);
+		float m = exp(-0.5 * (a * a) / (sg * sg));
+		if (m > 0.002) {
+			// positive image: warm, additive; negative: darkening with a blue-violet cast
+			col.rgb += vec3(1.0, 0.85, 0.6) * E.ai.x * m;
+			vec3 neg = mix(vec3(1.0), vec3(0.55, 0.5, 0.78), clamp(E.ai.y, 0.0, 1.0));
+			col.rgb *= mix(vec3(1.0), neg * (1.0 - 0.35 * E.ai.y), m);
+		}
+	}
+	imageStore(color_img, px, col);
+}

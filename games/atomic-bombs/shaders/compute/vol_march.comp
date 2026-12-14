@@ -1,0 +1,519 @@
+// v2 explosion volume — main ray march at reduced resolution.
+// One invocation per low-res pixel: box/depth-limited ray, blue-noise jittered steps with
+// empty-space skipping, full-detail densities (vol_fields), lighting from the light volume +
+// local detail shadows (vol_light), blackbody emission, energy-conserving integration
+// (src * (1 - exp(-sigma_t dt)) with T accumulation), aerial perspective at the
+// transmittance-weighted mean depth.
+// Output: out_color = premultiplied exposed radiance + alpha; out_depth = (mean volume distance,
+// scene distance used for occlusion) for reprojection and depth-aware upsampling.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#include "vol_params.glh"
+
+layout(set = 0, binding = 1) uniform sampler3D noise_a;
+layout(set = 0, binding = 2) uniform sampler3D noise_b;
+layout(set = 0, binding = 3) uniform sampler3D light_tex;
+layout(set = 0, binding = 4) uniform sampler2D blue_tex;
+layout(set = 0, binding = 5) uniform sampler2D depth_tex;
+layout(rgba16f, set = 0, binding = 6) uniform restrict writeonly image2D out_color;
+layout(rg32f, set = 0, binding = 7) uniform restrict writeonly image2D out_depth;
+
+#include "vol_fields.glh"
+#include "vol_light.glh"
+#include "vol_atmos.glh"
+
+float weather_n(vec3 p) {
+	return textureLod(noise_a,p,0.0).r;
+}
+
+#include "weather_layers.gdshaderinc"
+
+// Keep the lighting of the finite layers continuous across the silhouette.
+vec3 sky_flash(vec3 v) {
+	if (P.flash_irr.w <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 c = P.flash_irr.rgb / P.flash_irr.w;
+	c /= max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+	float mu = dot(v, P.flash_dir.xyz);
+	float k = 0.50 * (1.0 + mu * mu) * (1.0 + 1.2 * exp(-max(v.y, 0.0) * 6.0));
+	return P.flash_irr.w * 0.35 * (1.0 - exp(-P.flash_dir.w / 3000.0)) * k * c * vec3(0.33,0.51,0.87);
+}
+
+// Air between the ground and a sample at local height y: ground-bounce light crosses it twice
+// (the sun down to the ground, beyond what reaches the sample, then diffusely back up: mean path
+// ~1.66 x vertical), haze + Rayleigh with the aerial-perspective parameters (vol_atmos). A cap at
+// 10-50 km gets ~0.7-0.85 of the bounce a cloud at the ground gets, and it is warmer.
+vec3 bounce_air(float y, float sun_y) {
+	float h = max(y, 0.0);
+	float th = P.fog.x * P.fog.y * (1.0 - exp(-h / max(P.fog.y, 1.0)));
+	float tr = P.fog.z * 8000.0 * (1.0 - exp(-h / 8000.0));
+	vec3 tv = vec3(th) + tr * vec3(0.43, 1.0, 2.45);
+	return exp(-tv * (1.0 / max(sun_y, 0.1) + 1.66));
+}
+
+vec3 view_dir(vec2 uv) {
+	vec4 v = P.inv_proj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	v.xyz /= v.w;
+	return normalize(mat3(P.cam_basis) * v.xyz);
+}
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 lsize = ivec2(P.sizes.xy);
+	if (px.x >= lsize.x || px.y >= lsize.y) {
+		return;
+	}
+	vec2 uv = (vec2(px) + 0.5) / P.sizes.xy;
+	vec3 rd = view_dir(uv);
+	vec3 rd_x = view_dir(uv + vec2(1.0 / P.sizes.x, 0.0));
+	float pix_ang = length(rd_x - rd);
+	vec3 ro = P.cam_local.xyz;
+
+	// scene distance (reversed-Z depth: 0 = far plane / sky)
+	float depth = textureLod(depth_tex, uv, 0.0).r;
+	float scene_t = 1e12;
+	if (depth > 0.0) {
+		vec4 vp = P.inv_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+		vp.xyz /= vp.w;
+		scene_t = length(vp.xyz);
+	}
+
+	if (int(P.debug.x) == 4) {
+		// depth diagnostic: red = scene distance (log, 10 m .. 100 km), green = sky
+		float l = scene_t > 1e11 ? 0.0 : clamp(log(scene_t / 10.0) / log(1e4), 0.0, 1.0);
+		imageStore(out_color, px, vec4(l, scene_t > 1e11 ? 0.5 : 0.0, 0.0, 1.0));
+		imageStore(out_depth, px, vec2(1.0, scene_t).xyxy);
+		return;
+	}
+	vec3 inv = 1.0 / rd;
+	vec3 t0 = (P.box_min.xyz - ro) * inv;
+	vec3 t1 = (P.box_max.xyz - ro) * inv;
+	vec3 tmin3 = min(t0, t1);
+	vec3 tmax3 = max(t0, t1);
+	float t_enter = max(max(max(tmin3.x, tmin3.y), tmin3.z), 0.0);
+	float t_exit = min(min(min(tmax3.x, tmax3.y), tmax3.z), scene_t);
+	if (t_exit <= t_enter) {
+		imageStore(out_color, px, vec4(0.0));
+		imageStore(out_depth, px, vec2(1e12, scene_t).xyxy);
+		return;
+	}
+
+	float seg = t_exit - t_enter;
+	float steps = clamp(P.box_max.w, 16.0, 512.0);
+	float dt = seg / steps;
+	float sh = scale_hint();
+	float minf = 1e9;
+	if (P.head.w > 0.0) { minf = min(minf, P.head_shape.x * 0.6); }
+	if (P.stem.z > 0.0) { minf = min(minf, P.stem.z * 0.8); }
+	if (P.fb.w > 0.0) { minf = min(minf, P.fb.w * 0.5); }
+	if (P.skirt.x > 0.0) { minf = min(minf, P.skirt.y * 1.2); }
+	if (P.dust.z > 0.0) { minf = min(minf, max(P.dust.y, 0.5) * 1.5); }
+	if (P.wilson.w > 0.0) { minf = min(minf, P.wilson.x * P.wilson.z * 0.8); }
+	dt = min(dt, minf * 0.25);
+	dt = max(dt, max(sh, 0.5) * 0.004);
+	// never step finer than ~1/3 of a pixel footprint at the entry distance (cost bound far away)
+	dt = max(dt, t_enter * pix_ang * 0.35);
+
+	float bn = texelFetch(blue_tex, px & ivec2(63), 0).r;
+	float dither = P.frame_misc.z > 0.5 ? fract(bn + P.cam_local.w * 0.61803398875) : bn;
+	float t = t_enter + dt * dither;
+
+	vec3 L = normalize(P.sun_dir.xyz);
+	float mu = dot(rd, L);
+	vec4 ph4 = octave_phases(mu);
+	vec3 amb = P.ambient.rgb;
+	vec3 fire_rad = fireball_radiance();
+	vec4 fire_src = fire_source();
+	vec3 fire_c = P.fireball_color.rgb * P.fireball_color.w;
+	float th_min = 1e9;
+	for (int i = 0; i < 4; i++) {
+		if (P.rings[i].w > 0.0) {
+			th_min = min(th_min, max(P.rings[i].z, P.rings[i].y * 0.012));
+		}
+	}
+	vec3 head_col = mix(P.head_col_a.rgb, P.head_col_b.rgb, P.head_col_a.w);
+	float no2 = P.head_detail.w * (1.0 - P.head_col_a.w);
+	float kh = k_head();
+	float ks = k_stem();
+	float kk = k_skirt();
+	float kf = k_fb();
+	float kr = k_ring();
+	float kd = k_dome();
+	float kdu = k_dust();
+	float kw = k_wilson();
+	float hl = min(P.head.w, P.head_shape.x * 1.5);
+	float soot = P.dome_col.w;
+
+	vec3 acc = vec3(0.0);
+	float T = 1.0;
+	float dsum = 0.0;
+	float wsum_d = 0.0;
+	int max_iter = int(min(seg / dt, 900.0)) + 64;
+	for (int i = 0; i < 1100; i++) {
+		if (i >= max_iter || t > t_exit || T < 0.004) {
+			break;
+		}
+		vec3 p0 = ro + rd * t;
+		g_fpm = max(t * pix_ang, 0.01);
+		float sd_hard;
+		float sd = scene_sdf(p0, sd_hard);
+		float margin = sh * 0.4;
+		if (sd > margin) {
+			t += max(sd - margin * 0.9, dt);
+			// re-snap to the per-pixel jittered grid so skips do not align all rays (banding)
+			t = t_enter + (ceil((t - t_enter) / dt) + dither) * dt;
+			continue;
+		}
+		vec3 ph = wind_head(p0);
+		vec3 p = wind_stem(p0);
+		float cauli;
+		vec2 rc;
+		float dh = head_density(ph, 0, cauli, rc);
+		float sn;
+		float ds = stem_density(p, 0, sn);
+		float kn;
+		float dk = skirt_density(p, 0, kn);
+		FbSample fbs;
+		float df = fireball_density(ph, fbs);
+		float bank_light;
+		float dr = rings_density(ph, bank_light);
+		float di_w;
+		float di = shells_density(ph, p, di_w);
+		float dn;
+		float du = dust_density(p0, 0, dn);
+		float wn;
+		float dw = wilson_density(p0, wn);
+		float dcrack;
+		float dd = dome_density(p0, dcrack);
+		float fbo = df * P.fb_look.w;
+		float total = dh + ds + dk + fbo + dr + di + dd + du + dw;
+		// the diffuse layers (skirt, dust wall, Wilson) carry no detail finer than a few steps: away
+		// from every sharp structure they are sampled at a double step (their larger, more
+		// translucent envelopes cost the frame budget otherwise)
+		float sk = sd_hard > margin + dt * 2.0 ? 2.0 : 1.0;
+		// the step this sample stands for: finer inside the thin condensation sheets. The opacity
+		// must integrate over the same length (integrating dt there made every layer the ray crossed
+		// near a sheet's plane several times denser: horizontal smear bands in the Wilson dome)
+		float step_len = (th_min < 1e8 && sdf_rings(ph) < 2.0 * th_min) ? min(dt, th_min * 0.5) : dt * sk;
+		if (total > 0.002) {
+			float wsum = dh * kh + ds * ks + dk * kk + fbo * kf + dr * kr + di_w + dd * kd + du * kdu + dw * kw;
+			float trans = exp(-wsum * step_len);
+			// albedos
+			vec3 c_head = head_col * (0.78 + 0.32 * cauli);
+			// young cap: NO2 (and dust) colour the whole cloud red-brown, not only the light that
+			// crossed it (c1: no early NO2 tint on the lit side)
+			c_head *= mix(vec3(1.0), vec3(1.0, 0.74, 0.52), no2 * 0.6);
+			if (column_mode()) {
+				// a column burst's cloud condenses out of its ejecta crown: while the crown stands it
+				// has the crown's dirty colour (c1: a pale, cold blue-white puff on a dark column at night)
+				c_head = mix(c_head, P.stem_col.rgb * (0.8 + 0.35 * cauli) * (1.0 - soot * 0.55), clamp(P.stem_wake.w, 0.0, 1.0) * 0.7);
+			}
+			float lowk = clamp(-rc.y / max(P.head_shape.x, 1.0), 0.0, 1.0) * P.head_col_b.w;
+			// the under-ring of a rolling toroid: the lower half of the vortex tube, around the ring
+			// radius, carries the dirtier inflow and darkens from the core height down, not only
+			// one cap thickness under it (r1 review: no darker under-ring on B61-12 / Little Boy).
+			// rc = (distance from the ring circle, height from the vortex core)
+			float uring = P.head_shape.y * smoothstep(0.0, 0.4 * P.head_shape.x, -rc.y) * exp(-rc.x * rc.x / max(0.16 * P.head.w * P.head.w, 1.0));
+			c_head *= 1.0 - 0.45 * max(lowk, 0.8 * uring * clamp(P.head_col_b.w + 0.3, 0.0, 1.0));
+			vec3 c_stem = P.stem_col.rgb * (0.8 + 0.35 * sn);
+			// no hard colour break where the stem enters the cap: the inflow neck carries the stem's
+			// dust up into the cap's underside and the underside's colour down the neck
+			float neck = stem_neck_k(p.y);
+			if (neck > 0.0 || lowk > 0.0) {
+				float ck = stem_connect();
+				vec3 c_under = head_col * (0.78 + 0.32 * 0.5) * (1.0 - 0.45 * P.head_col_b.w);
+				c_stem = mix(c_stem, c_under, neck * (column_mode() ? 0.6 : 0.85));
+				c_head = mix(c_head, P.stem_col.rgb * (0.8 + 0.35 * cauli), lowk * 0.35 * ck);
+			}
+			// Mineral dust at the outer edge carries the cooler colour of the surroundings.
+			float apron = smoothstep(0.19, 0.82, length(p.xz) / max(P.skirt.x, 1.0)) * (1.0 - P.misc.z);
+			vec3 c_skirt = mix(P.skirt_col.rgb, max(P.skirt_col.rgb, vec3(0.45, 0.386, 0.315)), apron * 0.75)
+				* (0.8 + 0.35 * kn) * 0.74;
+			if (dk > 0.0) {
+				float spray = smoothstep(0.81,0.94,min(P.skirt_col.r,P.skirt_col.b));
+				float waterline = 1.0-smoothstep(0.03,0.74,p.y/max(P.skirt.y,0.1));
+				c_skirt *= mix(vec3(1.0),vec3(0.40,0.55,0.64),spray*waterline);
+				c_skirt *= mix(1.0,0.73+0.35*smoothstep(0.3,0.77,kn),spray);
+			}
+			// fireball: hot gas absorbs (SSA ~0, R2 0.2) and its smoke / soot is grey-brown (not rust:
+			// c1 'orange-dyed cotton'); the churned dust at the base of a ground flame and an unburnt
+			// FAE aerosol are bright scatterers
+			vec3 c_fb = mix(vec3(0.12, 0.10, 0.08), vec3(0.05, 0.045, 0.04), max(clamp(P.fb_shape.w, 0.0, 1.0), fbs.soot));
+			c_fb = mix(c_fb, P.ground_col.rgb * vec3(1.08, 1.02, 0.95), fbs.base * 0.9);
+			c_fb = mix(c_fb, vec3(0.46, 0.45, 0.43), fbs.aer);
+			vec3 c_dome = (P.dome_col.x >= 0.0 ? P.dome_col.rgb : P.ground_col.rgb * vec3(0.62, 0.58, 0.52)) * (1.0 - 0.6 * dcrack);
+			vec3 c_dust = P.dust_col.rgb * (0.8 + 0.3 * dn);
+			vec3 c_wil = vec3(0.97);
+			float w_head = dh * kh;
+			float w_stem = ds * ks;
+			float w_sheet = dr * kr + di_w + dw * kw;
+			float w_dirt = dk * kk + du * kdu;
+			vec3 albedo = (c_head * w_head + c_stem * w_stem + c_skirt * dk * kk + c_fb * fbo * kf + vec3(0.97) * (bank_light * dr * kr + di_w) + c_dome * dd * kd + c_dust * du * kdu + c_wil * dw * kw) / max(wsum, 1e-9);
+			// soot / carried ground darkens the dusty parts (column bursts, dirty stems)
+			albedo *= 1.0 - soot * 0.55 * clamp((w_stem + w_dirt) / max(wsum, 1e-9), 0.0, 1.0);
+
+			// ---- lighting
+			vec4 ld4 = light_depths4(p0);
+			vec3 ld = ld4.xyz;
+			// Sun optical depth, near/far split: the coarse light volume (one voxel = 1/64 of the
+			// box, ~3-4 optical depths of the cap) is read 1.5 voxels toward the light, where its
+			// trilinear footprint no longer reaches back into the sample's own neighbourhood; the
+			// first 1.5 voxels are integrated in full detail (3 midpoint taps). Without the split the
+			// sunlit surface of the cap inherits the interior's optical depth and the whole cloud is
+			// lit by the sky only (flat grey). Structures without detail taps keep the coarse value.
+			float near_len = P.lbox_max.w * 1.5;
+			// (only the head and the stem take detail taps; for the other layers near_k = 0 below and
+			// the far read is not needed)
+			float tau_far = (dh > 0.0 || ds > 0.0) ? light_depths(p0 + L * near_len).x : ld.x;
+			float tau_near = 0.0;
+			float w_near = 0.0;
+			float contact = 0.0;
+			g_tap = true;
+			if (dh > 0.0) {
+				float c2;
+				vec2 rc2;
+				float d1 = head_density(ph + L * near_len * 0.1667, 0, c2, rc2);
+				float d2 = head_density(ph + L * near_len * 0.5, 0, c2, rc2);
+				float d3 = head_density(ph + L * near_len * 0.8333, 0, c2, rc2);
+				tau_near += (d1 + d2 + d3) * kh * near_len * 0.3333;
+				contact += w_head * clamp(d1 * 1.1 + d2 * 0.3, 0.0, 1.0);
+				w_near += w_head;
+			}
+			if (ds > 0.0) {
+				float s2;
+				float e1 = stem_density(p + L * near_len * 0.25, 0, s2);
+				float e2 = stem_density(p + L * near_len * 0.75, 0, s2);
+				tau_near += (e1 + e2) * ks * near_len * 0.5;
+				contact += w_stem * clamp(e1 * 1.7 + e2 * 0.55, 0.0, 1.0);
+				w_near += w_stem;
+			}
+			g_tap = false;
+			float near_k = clamp(w_near / max(wsum, 1e-9), 0.0, 1.0);
+			float tau_sun = mix(ld.x, tau_far + tau_near, near_k);
+			// the dust wall's own shadowing (it lies mostly outside the light volume)
+			vec3 tau_du = vec3(0.0);
+			if (du > 0.0) {
+				tau_du = vec3(dust_tau(p0, L), dust_tau(p0, normalize(fire_src.xyz - ph + vec3(0.0, 1e-3, 0.0))), dust_tau(p0, vec3(0.0, 1.0, 0.0)));
+				tau_sun += tau_du.x;
+			}
+			// beer-powder: thin, light-facing wisps are a bit darker (defines the billows)
+			float powder = mix(1.0, 1.0 - exp(-wsum * max(hl, 1.0) * 0.12), 0.45);
+			vec3 sunl = sun_scatter(tau_sun, ph4, powder);
+			if (no2 > 0.0) {
+				// NO2 absorbs blue: light that crossed the young cap arrives reddened
+				sunl *= mix(vec3(1.0), vec3(1.0, 0.78, 0.55), no2 * (1.0 - exp(-tau_sun * 0.5)) * (w_head / max(wsum, 1e-9)));
+			}
+			float sheet_k = w_sheet / max(wsum, 1e-9);
+			// the fire's own hot gas is not lit by it; its dusty base and the unburnt aerosol are
+			vec3 firel = fire_scatter(ph, ld.y + tau_du.y, fire_rad, sheet_k, fire_src)
+				* (1.0 - clamp(fbo, 0.0, 1.0) * (1.0 - max(fbs.base, fbs.aer)));
+			// diffuse sky light through the cloud above: diffuse transport factor k_d ~ 1 - g
+			// (0.2 water .. 0.35 dust) and a low floor, so undersides go dark (R2 section 2.3)
+			float vis_sky = exp(-(ld.z + tau_du.z) * 0.25) * 0.92 + 0.08;
+			vec3 light = sunl + amb * vis_sky + firel;
+			if (dk > 0.0 && apron > 0.0) {
+				// Diffuse transport through openings between the rolling clumps.
+				float u = apron * dk * kk / max(wsum, 1e-9);
+				light += (1.0 - vis_sky) * u * (amb * 0.54 + P.sun_light.rgb * max(0.0, L.y) * 0.12);
+			}
+			// ground bounce. A Lambertian ground of albedo rho lit by the sun gives an isotropic
+			// scatterer above it 2 rho cos(theta_sun) times the sun's in-scattering (phase normalised
+			// to 1). v2.0 used 0.3 rho cos: ~7x too weak, so cap undersides and the shadow side of
+			// stems and dust had no warm desert bounce at all (c1 review). vol_transmit stores how
+			// much sunlit ground the sample sees (cloud below it and the cloud's shadow on the
+			// ground) as a diffuse optical depth in the light volume's alpha; no floor (a sample
+			// that sees no lit ground gets no bounce). rho = ground_col (the site's sand or snow
+			// colour, a tint) x ground_col.w, which scales its luminance to an effective albedo that
+			// falls with the cap's width (Explosion._bounce_albedo: 0.7 under small clouds, 0.175
+			// under 16+ km caps; r1 review: undersides of wide caps as bright as their tops), times
+			// the air between the ground and the sample.
+			float vis_gnd = exp(-ld4.w * 0.25);
+			// the fire-lit ground falls off with distance from the ball: the dust wall and skirt far
+			// out on the range get little of it (they glowed uniformly at night otherwise)
+			float fb_bounce = 1.0;
+			if ((du > 0.0 || dk > 0.0) && fire_src.w > 0.0) {
+				vec3 dv = ph - fire_src.xyz;
+				// (and the dust wall shades the ground around its own base from the ball)
+				float r2 = fire_src.w * fire_src.w;
+				float gb = min(4.0 * r2 / (dot(dv, dv) + r2), 1.0) * exp(-tau_du.y * 0.5);
+				fb_bounce = mix(1.0, gb, clamp(w_dirt / max(wsum, 1e-9), 0.0, 1.0));
+			}
+			light += P.ground_col.rgb * (P.sun_light.rgb * max(L.y, 0.0) * 2.0 * P.ground_col.w
+				* bounce_air(p0.y, L.y) + fire_c * 0.004 * fb_bounce) * vis_gnd;
+
+			// ---- emission (Planck radiance of hot gas, source function B(T_local))
+			vec3 emit = vec3(0.0);
+			if (fbo > 0.0) {
+				float tloc;
+				float lq = fbs.lq;
+				// view-facing part of the (squashed) ball or flame: mu = 1 at the centre of the disc,
+				// 0 at the limb, where the view only grazes the cooler outer layer
+				vec3 qn = ph - P.fb.xyz;
+				qn.y /= P.fb_shape.x * P.fb_shape.x;
+				float mu = clamp(dot(-rd, qn * inversesqrt(max(dot(qn, qn), 1e-6))), 0.0, 1.0);
+				vec3 bc;
+				if (P.fb_misc.y > 0.0) {
+					// Radiance follows the moving pockets. Do not paint a hot
+					// white spot at the view centre when the gas cools.
+					float sk = clamp(P.fb_shape.w, 0.0, 1.0);
+					float cw = smoothstep(0.66, 1.0, mu);
+					float core = mix(0.83, 1.16, cw*cw);
+					float lump = mix(1.05, 0.89, smoothstep(0.64, 1.21, lq));
+					float hearth = smoothstep(0.13, 0.89, fbs.cells);
+					float cell = mix(0.72 - 0.15*sk, 1.18 + 0.075*sk, hearth);
+					tloc = P.fb_look.x * core * lump * cell * (1.0 - 0.64*fbs.soot) * (1.0 - 0.51*fbs.base);
+					bc = he_flame_color(tloc);
+					vec3 ember = vec3(1.0, 0.115, 0.010);
+					bc = mix(ember, bc, smoothstep(920.0, 2360.0, tloc));
+					bc *= vec3(1.0, 0.81 + 0.17*hearth, 0.52 + 0.42*hearth);
+				} else {
+					// nuclear: convective cells, and limb darkening as a temperature drop (hotter
+					// centre, more orange limb), plus the cooler lanes of the smoke skin. The young
+					// ball's blotches are a warm colour shift (its colour temperature ~12 % lower) with
+					// only a slight dimming, its bright spots whiter and brighter: no grey luminance cut
+					// (fx-fire check 1, 'full Moon' at noon), yet they show on a ball held under the
+					// knee (Trinity 16 ms). The colour of the hottest gas stays a neutral white
+					// (<= 6500 K; a hotter black body would read blue-grey).
+					float cell_lo = P.fb_look.x < 3500.0 ? 0.92 : 0.86;
+					float cell_hi = P.fb_look.x < 3500.0 ? 1.05 : 1.08;
+					tloc = P.fb_look.x * mix(cell_lo, cell_hi, smoothstep(0.15, 0.85, fbs.cells)) * mix(0.84, 1.06, sqrt(mu));
+					tloc *= (1.0 - 0.25 * fbs.soot) * mix(1.0, 0.9, smoothstep(0.85, 1.3, lq));
+					bc = fire_color(min(min(tloc, 6500.0) * (1.0 + 0.5 * fbs.mott), 6500.0));
+				}
+				if (P.fb_tint.w > 0.0) {
+					bc += P.fb_tint.rgb * P.fb_tint.w * 0.6;
+				}
+				float lum;
+				if (P.fb_misc.y > 0.0) {
+					float cw = smoothstep(0.63, 1.0, mu) * smoothstep(0.22, 0.91, fbs.cells);
+					float hot = 0.32 + 0.68*smoothstep(0.09, 0.79, fbs.cells);
+					float shoulder = fb_knee()*(0.62*hot + 1.77*cw*cw);
+					lum = fb_compress_k(bb_lum(tloc)*P.fb_look.y, shoulder);
+					lum *= 1.0 - 0.94*fbs.soot;
+					// glowing flame gas hardly scatters (SSA ~0): the grey-brown smoke albedo only
+					// where it is cool (soot lanes, embers' smoke) or dusty (base, aerosol). Sun and
+					// blue skylight scattered by the whole young flame added ~10 % grey-blue to its
+					// glow and read salmon (fx-fire check 1: rim S 0.41).
+					float glowk = 0.8 * smoothstep(1700.0, 2300.0, tloc) * (1.0 - max(fbs.base, fbs.aer));
+					albedo -= c_fb * (fbo * kf * glowk) / max(wsum, 1e-9);
+				} else {
+					// (around the thermal minimum, fb_misc.z, the blotches are also darker: Brixner)
+					lum = fb_compress(bb_lum(tloc) * P.fb_look.y) * max(1.0 + mix(0.3, 1.0, clamp(P.fb_misc.z, 0.0, 1.0)) * fbs.mott, 0.0);
+					// Preserve the first pulse. Then hold some room under the
+					// display shoulder for rolls of bright gas and cooler cracks.
+					float flow = (1.0 - clamp(P.fb_shape.y,0.0,1.0));
+					float chalk = smoothstep(0.22, 0.76, fbs.cells);
+					float ember = (0.28 + 0.86*chalk) * (0.54 + 0.50*sqrt(mu));
+					float crack = (1.0-smoothstep(0.17,0.48,fbs.cells));
+					lum *= (1.0 - 0.8*fbs.soot)*mix(1.0,ember,flow);
+					bc *= mix(vec3(1.0), vec3(1.0,0.51,0.23), flow*crack);
+				}
+				lum *= 1.0 - fbs.aer;
+				emit += bc * lum * (fbo * kf) / max(wsum, 1e-9);
+			}
+			if (dh > 0.0 && P.head_heat.y > 0.0) {
+				// glowing core of the head: the former ball, then the toroidal vortex core
+				float glow = head_glow_mask(ph - P.head.xyz, rc, cauli);
+				float tl = mix(850.0, P.head_heat.x, glow);
+				emit += fire_color(tl) * fb_compress_k(bb_lum(tl) * P.head_heat.y, fb_head_knee()) * glow * w_head / max(wsum, 1e-9);
+			}
+			if (dh > 0.0 && P.fb_look.w > 0.0) {
+				// head matter inside a still-glowing nuclear ball glows with the ball (its own gas)
+				float mf = head_ball_glow(ph);
+				if (mf > 0.0) {
+					float tb = P.fb_look.x * 0.9;
+					emit += fire_color(min(tb, 6500.0)) * fb_compress(bb_lum(tb) * P.fb_look.y) * (mf * P.fb_look.w * w_head) / max(wsum, 1e-9);
+				}
+			}
+			if (dd > 0.0 && dcrack > 0.0 && P.fb_look.w > 0.0) {
+				emit += blackbody(1500.0) * bb_lum(1500.0) * P.fb_look.y * dcrack * (dd * kd) / max(wsum, 1e-9);
+			}
+			emit *= 1.0 - P.haze.w;
+			vec3 src = albedo * light + emit;
+			if (w_near > 0.0) {
+				// Cool fill in the folds, grazing warm light at the rolled
+				// edges. Keep the emitted flame independent of this grade.
+				float stem_w = w_stem / w_near;
+				float dusk = (1.0 - smoothstep(0.08, 0.46, L.y)) * (1.0 - P.sun_dir.w);
+				float rim = exp(-tau_sun * 0.6);
+				float occ = contact / w_near;
+				float bevel = smoothstep(0.18, 0.8, mix(cauli, sn, stem_w));
+				vec3 sky_tint = mix(vec3(0.69, 0.80, 1.10), vec3(1.0, 0.84, 0.7), rim);
+				vec3 tint = mix(vec3(1.0), sky_tint, 0.24 + 0.76 * dusk);
+				float shaft = stem_w * P.roil.x;
+				float shade = (0.92 - 0.32 * occ) * (0.83 + 0.34 * bevel);
+				shade *= mix(1.0, 0.28 + 0.52 * rim, shaft);
+				shade *= 1.0 - dusk * (0.22 + 0.24 * shaft);
+				float amber = P.plume.y * exp(-dot(rc, rc) / max(P.head_shape.x * P.head_shape.x * 0.43, 1.0));
+				vec3 fill = amb * vec3(0.058, 0.087, 0.150) * (1.0 - 0.55 * occ);
+				// Twilight in the basin leaves a soft, blue edge along
+				// the rising column after the direct light disappears.
+				float dim = 1.0 - smoothstep(-0.13,0.01,P.weather.y);
+				float tint_k = 0.19 + 0.80*rim + 0.41*bevel - 0.19*occ;
+				fill += dim * vec3(0.0065,0.0092,0.016) * max(tint_k,0.08);
+				// Cold light on thin edges of near smoke after the last sparks.
+				fill += P.sun_dir.w * vec3(0.008,0.012,0.022) *
+					(0.17+0.52*vis_sky+0.45*bevel)*(1.0-0.46*occ);
+				fill += vec3(1.0, 0.226, 0.038) * amber * (1.0 - stem_w) * (1.0 - bevel) * 0.4;
+				src = mix(src, albedo * ((light - firel) * tint * shade + firel) + fill + emit, near_k);
+			}
+			if (P.sun_dir.w > 0.0 && w_dirt > 0.0) {
+				float lobe = (kn*dk*kk + dn*du*kdu) / max(w_dirt,1e-9);
+				float fringe = 0.14 + 0.62*vis_sky + 0.42*smoothstep(0.20,0.73,lobe);
+				src += vec3(0.008,0.011,0.019)*fringe*P.sun_dir.w*w_dirt/max(wsum,1e-9);
+			}
+			int dbg = int(P.debug.x);
+			if (dbg == 1) { src = vec3(exp(-tau_sun), exp(-ld.y), vis_sky) * 0.3; }
+			if (dbg == 2) { src = ld * 0.05; }
+			if (dbg == 3) { src = vec3(exp(-tau_sun)) * 0.25; }
+			if (dbg == 7) { src = albedo * sunl; }
+			if (dbg == 8) { src = albedo * amb * vis_sky; }
+			if (dbg == 10) { src = vec3(vis_gnd, vis_sky, 0.0) * 0.3; }
+			if (dbg == 5) { src = vec3(exp(-tau_far), exp(-tau_near), near_k) * 0.25; }
+			if (dbg == 6) { src = albedo * firel; }
+			if (dbg == 9) { src = vec3(fbs.cells, fbs.soot, max(fbs.base, fbs.aer)) * 0.3 * step(0.001, fbo); }
+			float wgt = T * (1.0 - trans);
+			acc += wgt * src;
+			dsum += wgt * t;
+			wsum_d += wgt;
+			T *= trans;
+		}
+		t += step_len;
+	}
+	float alpha = 1.0 - T;
+	float vt = wsum_d > 1e-6 ? dsum / wsum_d : 1e12;
+	if (alpha < 0.0015) {
+		imageStore(out_color, px, vec4(0.0));
+		imageStore(out_depth, px, vec2(1e12, scene_t).xyxy);
+		return;
+	}
+	vec4 fog = atm_fog_local(ro, ro + rd * vt);
+	vec3 col = acc * P.sun_light.w;
+	if (P.debug.x < 0.5) {
+		col = mix(col, fog.rgb * alpha, fog.a);
+		if (P.weather.w > 0.0 && rd.y < 0.105 && vt > 4300.0) {
+			// A shallow veil drifting between the ridges cuts the base of
+			// very distant plumes. Leave the hot flare visible through it.
+			float twilight = 1.0-smoothstep(0.05,0.27,P.weather.y);
+			vec3 haze = mix(vec3(0.35,0.435,0.548),vec3(0.049,0.061,0.083),twilight);
+			haze = mix(vec3(0.0071,0.0105,0.021),haze,smoothstep(-0.15,0.02,P.weather.y));
+			haze = mix(haze,vec3(0.0056,0.009,0.015),P.sun_dir.w);
+			float density = nlf(vec3(rd.x*3.1+age()*0.00073,rd.y*21.6,rd.z*3.1));
+			float curtain = exp(-max(rd.y,0.0)*33.0) * (0.53 + 0.41*density);
+			float weight = smoothstep(4300.0,35000.0,vt)*(1.0-smoothstep(0.068,0.105,rd.y));
+			weight *= 1.0-smoothstep(290.0,3600.0,ro.y+P.origin.y);
+			weight *= 1.0-smoothstep(0.0,0.2,P.fb_look.w);
+			col = mix(col, haze*(P.sun_light.w*alpha), curtain * weight * P.weather.w);
+		}
+		if (P.weather.w > 0.0 && rd.y > 0.007 && vt > 1600.0) {
+			float scale = max(alpha * P.sun_light.w, 1e-7);
+			vec3 front = weather_strata(col/scale, rd, ro + P.origin.xyz, P.weather.xyz,
+				sky_flash(rd), max(age(),0.0), vt);
+			col = mix(col, front * scale, P.weather.w);
+		}
+	}
+	imageStore(out_color, px, vec4(col, alpha));
+	imageStore(out_depth, px, vec2(vt, scene_t).xyxy);
+}

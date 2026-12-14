@@ -5,8 +5,38 @@ extends Node3D
 
 const SHADER := preload("res://shaders/water.gdshader")
 
+## The lagoon of the current underwater burst (explosion.gd drives its first beats through it).
+static var current: WaterPond
+
 var mesh_inst: MeshInstance3D
+var mat: ShaderMaterial
 var radius := 4000.0
+
+
+## The disc extends to 1.02 and the transition in the terrain to 1.05.
+## Reserve room for the entire gradient as well as the dry observation apron.
+## Very close cameras see a short shore instead of standing under the water.
+static func effective_radius(gz: Vector3, base: float) -> float:
+	var d := Vector2(gz.x,gz.z).length()
+	return minf(maxf(base,d-1000.),maxf(d-1000.,.42*d)/1.052)
+
+
+func _enter_tree() -> void:
+	current = self
+
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+
+
+## First beats of the burst under the water, all pure functions of the explosion age (computed by
+## explosion.gd from the profile and the yield): x = foot radius of the spray dome (m), y = radius of
+## the white 'crack' disc (m), z = size of the bubble glow seen through the water (m, sigma),
+## w = decay time of that glow (s).
+func set_burst(v: Vector4) -> void:
+	if mat:
+		mat.set_shader_parameter("burst", v)
 
 
 func setup(gz: Vector3, r: float) -> void:
@@ -16,7 +46,7 @@ func setup(gz: Vector3, r: float) -> void:
 	RenderingServer.global_shader_parameter_set("g_water", Vector4(gz.x, gz.z, r, level))
 	mesh_inst = MeshInstance3D.new()
 	mesh_inst.mesh = _disc_mesh(r * 1.02, 160, 256)
-	var mat := ShaderMaterial.new()
+	mat = ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("pond_radius", r)
 	mesh_inst.material_override = mat

@@ -1,0 +1,173 @@
+// v2 explosion volume: lighting model shared by the march pass.
+//  * sun/moon light: optical depth from the precomputed light volume (coarse field, 3 rays per
+//    voxel: sun, fireball, sky) + short full-detail taps for fine self-shadowing of the billows
+//  * multiple scattering: Wrenninge octaves (a = b = c = 0.5, 4 octaves) on a dual-lobe
+//    Henyey-Greenstein phase function; beer-powder darkening of thin, light-facing wisps
+//  * the fire (the ball, then the glowing head core) lights the cloud from inside/below through
+//    its own optical depth (light volume), exact sphere solid angle
+//  * sky light through the upward optical depth (dark undersides), ground bounce
+// Requires: P (vol_params.glh), sampler3D light_tex (rgb = optical depth to sun, fireball, sky; a = diffuse depth to the sunlit ground).
+
+#include "vol_fire.glh"
+
+float hg(float mu, float g) {
+	float g2 = g * g;
+	return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
+}
+
+// dual-lobe HG, normalised so that an isotropic phase is 1
+float phase2(float mu, float k) {
+	return 4.0 * PI * mix(hg(mu, 0.62 * k), hg(mu, -0.28 * k), 0.32);
+}
+
+vec3 blackbody(float temp) {
+	float t = clamp(temp, 800.0, 40000.0) / 100.0;
+	float r = t <= 66.0 ? 1.0 : clamp(1.29293618606 * pow(t - 60.0, -0.1332047592), 0.0, 1.0);
+	float g = t <= 66.0 ? clamp(0.39008157876 * log(t) - 0.63184144378, 0.0, 1.0) : clamp(1.12989086089 * pow(t - 60.0, -0.0755148492), 0.0, 1.0);
+	float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.54320678911 * log(t - 10.0) - 1.19625408914, 0.0, 1.0));
+	return pow(vec3(r, g, b), vec3(2.2));
+}
+
+// colour of glowing gas: black body, more saturated as it cools (the soot-laden gas of flames and
+// cooling fireballs reads deeper orange-red than a black body through AgX, which desaturates
+// bright warm colours: c1 'pastel peach', fx-fire check 1 'salmon rim'); strongest at 1800-2800 K,
+// the orange of a burning HE flame (MK84 USMC rim ~240/130/40); shared by the emission and the
+// fire light
+vec3 fire_color(float temp) {
+	vec3 bc = blackbody(temp);
+	float k = 0.2 + 0.3 * smoothstep(4500.0, 2500.0, temp) * smoothstep(1300.0, 2000.0, temp)
+		+ 0.3 * smoothstep(3400.0, 2600.0, temp) * smoothstep(1500.0, 1900.0, temp);
+	return mix(bc, pow(bc, vec3(1.7)), k);
+}
+
+// Colour of an HE flame at local temperature temp: soot radiates like a grey body; the white-hot
+// look of a photographed core is over-exposure of a yellow-orange flame, so above 2400 K the
+// colour temperature rises only a quarter as fast (the luminance keeps the local temperature) and
+// the hottest gas turns a saturated yellow, which AgX shows yellow-white (MK84 USMC 255/251/159,
+// MOAB 255/249/196) instead of a neutral white (fx-fire check 1: p99 250/238/227)
+vec3 he_flame_color(float temp) {
+	vec3 c = fire_color(temp < 2400.0 ? temp : 2400.0 + (temp - 2400.0) * 0.25);
+	return mix(c, vec3(1.0, 0.5, 0.05), 0.8 * smoothstep(2800.0, 4000.0, temp));
+}
+
+// visible radiance of a black body relative to 8000 K
+float bb_lum(float temp) {
+	float x = temp / 8000.0;
+	return x * x * x * x * smoothstep(650.0, 1500.0, temp);
+}
+
+// optical depths (sun, fireball, sky) from the light volume at a local point
+vec3 light_depths(vec3 p0) {
+	if (P.lbox_min.w < 0.5) {
+		return vec3(0.0);
+	}
+	vec3 ext = max(P.lbox_max.xyz - P.lbox_min.xyz, vec3(1.0));
+	vec3 uvw = (p0 - P.lbox_min.xyz) / ext;
+	if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+		return vec3(0.0);
+	}
+	return textureLod(light_tex, uvw, 0.0).rgb;
+}
+
+// optical depths (sun, fireball, sky, ground below) from the light volume at a local point
+vec4 light_depths4(vec3 p0) {
+	if (P.lbox_min.w < 0.5) {
+		return vec4(0.0);
+	}
+	vec3 ext = max(P.lbox_max.xyz - P.lbox_min.xyz, vec3(1.0));
+	vec3 uvw = (p0 - P.lbox_min.xyz) / ext;
+	if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+		return vec4(0.0);
+	}
+	return textureLod(light_tex, uvw, 0.0);
+}
+
+// the four octave phases for one view ray (mu is constant along the ray: compute once per pixel)
+vec4 octave_phases(float mu) {
+	return vec4(phase2(mu, 1.0), phase2(mu, 0.5), phase2(mu, 0.25), phase2(mu, 0.125));
+}
+
+// sun/moon in-scattering for optical depth tau toward the light (Wrenninge octaves a = b = c = 1/2;
+// the powder term only darkens the single-scattering octave). A diffusion-law alternative
+// (1 / (1 + 0.75 (1 - g) tau)) was tried and rejected: it fills the shadow side and halves the
+// lit/shadow contrast the references show (R2 section 2.4 table: octaves + ambient 0.2 = 6-8x).
+vec3 sun_scatter(float tau, vec4 ph4, float powder) {
+	float s = exp(-tau) * ph4.x * powder + 0.5 * exp(-tau * 0.5) * ph4.y + 0.25 * exp(-tau * 0.25) * ph4.z
+		+ 0.125 * exp(-tau * 0.125) * ph4.w;
+	return P.sun_light.rgb * s;
+}
+
+// Soft knee on the exposed radiance of hot gas (emission; the fire light uses fb_light_knee).
+// The bulk of an HE flame stays at most ~2.5 stops over middle grey (knee 6, as in v2.0): AgX
+// desaturates anything brighter, so a higher knee washed the whole flame out to peach (fx-fire
+// check 1); its hot centre gets a higher knee in the march (yellow-white). A nuclear ball is the
+// brightest thing in the frame: knee 10 keeps it near white even behind tens of km of haze (fx-fire
+// check 1: Ivy King 0.1 s and RDS-37 0.5 s read as the full Moon at noon with 4-6); only around
+// the thermal minimum (fb_misc.z = 1 up to 1.4 t_min, 0 from 2 t_min) it is held two stops lower, like the
+// rapatronic frames and the observers' welding glass, so its blotches show (Trinity 16 ms, Brixner).
+float fb_knee() {
+	if (P.fb_misc.y > 0.0) {
+		return 6.0;
+	}
+	return mix(10.0, 4.0, clamp(P.fb_misc.z, 0.0, 1.0));
+}
+
+float fb_compress_k(float lum, float knee) {
+	return lum / (1.0 + lum * P.sun_light.w / knee);
+}
+
+float fb_compress(float lum) {
+	return fb_compress_k(lum, fb_knee());
+}
+
+// knee of the fire light of the ball: HDR for an HE flame (its light is dominated by the hot
+// core); for a nuclear ball the v2.1 knee (8, 6 while it is mottled, 4 at the thermal minimum),
+// so the light it throws on the cloud and the ground is unchanged by the display knee above
+float fb_light_knee() {
+	if (P.fb_misc.y > 0.0) {
+		return 24.0;
+	}
+	float mot = clamp(P.fb_shape.y, 0.0, 1.0);
+	return mix(mix(8.0, 6.0, mot * mot), 4.0, clamp(P.fb_misc.z, 0.0, 1.0));
+}
+
+// knee of the glowing core of the head (emission and fire light), as in v2.1-fx-fire round 1
+float fb_head_knee() {
+	return P.fb_misc.y > 0.0 ? 24.0 : 8.0;
+}
+
+// radiance (emission units, compressed) of the fire light source: the ball while it is opaque (an
+// HE flame at its mean visible temperature, ~0.8 of the profile's peak: hot core, cooler rim; its
+// light is dominated by the yellow-white core, so it is a plain black body: the soot-deepened
+// rim colour on grey smoke under blue skylight read as pink, it8 MOAB), then the glowing head
+// core seen through its own cooler shell (about half its surface radiance)
+vec3 fireball_radiance() {
+	vec3 r = vec3(0.0);
+	float wb = fire_ball_w();
+	if (wb > 0.0) {
+		float tb = P.fb_look.x * (P.fb_misc.y > 0.0 ? 0.8 : 1.0);
+		vec3 fc = P.fb_misc.y > 0.0 ? blackbody(tb) : fire_color(tb);
+		r = fc * fb_compress_k(bb_lum(tb) * P.fb_look.y, fb_light_knee()) * P.fb_look.w;
+	}
+	if (head_core_on()) {
+		float tc = P.head_heat.x;
+		r += fire_color(tc) * fb_compress_k(bb_lum(tc) * P.head_heat.y, fb_head_knee()) * 0.5 * clamp(P.head_shape.z, 0.0, 1.0) * (1.0 - wb);
+	}
+	return r * (1.0 - P.haze.w);
+}
+
+// Light of the fire source reaching point p (head frame) through optical depth tau: exact
+// solid angle of a uniform sphere (R2 2.7), isotropic in-scatter L Omega / (4 pi), octaves for the
+// multiple scattering like the sun. src = fire_source().
+vec3 fire_scatter(vec3 p, float tau, vec3 fire_rad, float sheet_k, vec4 src) {
+	if (src.w <= 0.0 || fire_rad.r + fire_rad.g + fire_rad.b <= 0.0) {
+		return vec3(0.0);
+	}
+	float x = clamp(src.w / max(length(p - src.xyz), 1e-3), 0.0, 1.0);
+	float omega = 6.2831853 * (1.0 - sqrt(1.0 - x * x));
+	float t = exp(-tau) + 0.5 * exp(-tau * 0.5) + 0.25 * exp(-tau * 0.25) + 0.125 * exp(-tau * 0.125);
+	// thin condensation sheets scatter only part of it toward the camera (v1: neon tubes; c1 MOAB:
+	// an HE flame lit a glassy 'soap bubble' far above its sun-lit level)
+	float sheet = mix(1.0, P.fb_misc.y > 0.0 ? 0.2 : 0.6, sheet_k);
+	return fire_rad * (omega * 0.0795775) * t * sheet;
+}

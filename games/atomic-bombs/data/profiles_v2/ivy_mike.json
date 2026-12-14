@@ -1,0 +1,62 @@
+{
+	"_note": "v2 art overrides for Ivy Mike (10.4 Mt surface, Elugelab, dawn), merged over the bombs.json profile. Review c1 b17 + SYNTHESIS section 3. Measured sizes and timings (fireball_r_m 2600, cloud_top_m 37000, cap_radius_m 30500, cap_d_keys, top_keys from 60 s on) are untouched; only the 10-40 s part of the rise curve is added from the dossier key timings.",
+
+	"_why_top_keys": "c1 sev3 (no hover-then-lift: grounded peach dome at 25 s, then a jump to a 13 km mushroom at 60 s). Dossier: max ~5.2 km dome 'like the sun half-risen' at 3-5 s, 5-15 s hover then lift-off, top 13 km at 60 s (measured 11.9-14.2 km), 17 km at 90 s. Early keys give a buoyant acceleration from rest: ball centre ~0 to 5 s, ~0.6 km at 10 s, ~1.7 km at 15 s, ~3 km at 20 s (bottom leaves the ground), ~4.2 km at 25 s, ~7.2 km at 40 s, 10 km at 60 s (peak rise ~250 m/s). The 60-360 s keys are the bombs.json measured ones.",
+	"top_keys": [[10.0, 2300.0], [15.0, 3560.0], [20.0, 5150.0], [25.0, 6600.0], [30.0, 7900.0], [40.0, 10000.0], [60.0, 13000.0], [90.0, 17000.0], [156.0, 31000.0], [210.0, 33000.0], [360.0, 37000.0]],
+
+	"_why_fireball_colour": "c1 sev3: cream-white clipped dome at 10 s instead of the documented white/yellow-white at 1-5 s, then yellow-orange to orange-red at 5-15 s (dossier). Apparent surface temperature x0.7 between 3 and 14 s over the BlastPhysics curve (~7000 K at 4 s, ~4500 K at 8 s, ~3700 K at 10 s, ~2700 K at 15 s, ~2300 K at 20 s; r1 with [5,20] still gave a cream 236/200/155 dome at 10 s); the ball turns translucent 10-35 s while the boiling head takes over (was 15-45 s). fireball_brightness 1.6 was an old exposure compensation that kept the ball clipped: back to 1.0.",
+	"fb_cool_s": [3.0, 14.0],
+	"fb_fade_s": [10.0, 35.0],
+	"fireball_brightness": 1.0,
+
+	"_why_fireball_texture": "c1 sev2: featureless, fuzzy-limbed ball. Mike high-speed frame: crisp limb with 5-8 large mottled cells. fireball_noise only displaces the limb in the current shader, so it stays small (0.05 -> 0.04, crisp edge; the review's 0.14 would make the 'dandelion' limb Ivy King had); larger emission cells (noise scale 3.5 -> 2.5) and the mottle held to ~29 s (mottle_t2 8 -> 12).",
+	"fireball_noise": 0.04,
+	"fireball_noise_scale": 2.5,
+	"mottle_t2": 12.0,
+
+	"_why_head_early": "c1 sev3: soft peach blob at 25 s. Dossier/film (mike_boiling_cloud_dark, mike_cloud_stem_glow): a dark orange-brown boiling mass with a glowing core lifting at 10-30 s. Head condenses 4-18 s (was 6-25), orange-brown early colour (was peach 0.72/0.58/0.50; the review's 0.55/0.38/0.28 still rendered as salmon cumulus 197/136/105 in the dawn light at 25 s in r1), less NO2 tint on top of it, soot skin x1.5 on the cooling ball, the core glow fades by ~35 s (was 45).",
+	"head_appear_s": [4.0, 18.0],
+	"head_color_early": [0.46, 0.31, 0.22],
+	"no2": 0.6,
+	"skin": 1.5,
+	"core_cool_s": 35.0,
+
+	"_why_cap": "c1 sev3: generic cotton pom-pom of small even puffs at 60-420 s, indistinguishable from Bravo. Mike (mike_white_cap_late, mike_late_cloud_overshooting_top): big asymmetric cauliflower towers with deep shadowed crevices, brilliant white sunlit side, reddish-brown tints in the shadowed folds. Three seeded lobes (asymmetric silhouette), larger billow cells (0.55 -> 0.7), sharper billow peaks (1.3 -> 1.7), more relief (0.30 -> 0.45; 0.55 re-inflates the cap, S8), brighter, slightly warm condensate albedo, darker underside.",
+	"head_lobes": 0.6,
+	"head_noise_scale": 0.7,
+	"billow_sharp": 1.7,
+	"head_noise_amp": 0.45,
+	"head_color_late": [0.88, 0.85, 0.82],
+	"dark_base": 0.85,
+
+	"_why_pileus": "Dossier 2.5-6 min: smooth pileus sheets cut across the stem under the cap (mike_late_cloud_overshooting_top). tier2 as a thin flat velum at ~21 km (just under the ~25 km cap underside at 4 min), ~2.2x the stem width at 4 min and ~3.8x at 7 min, visible ~125-560 s (r1/r5: a smooth thin collar under the cap at 240 s, a translucent sheet at 420 s; opacity 0.5 -> 0.45 so it does not read as a solid CD). The old ice_cap (r_rel 0.95, lift 0) sat inside the head and was invisible: now a short soft pileus hood over the top while the head punches through the tropopause (~56-160 s, dossier 17 km at 90 s), lifted (0.2) so it covers the top rather than ringing the sides (r1 with r_rel 1.12 / lift 0.12 / opacity 0.5 showed a fuzzy halo fringe at 120 s, S8; r2 at 90 s: a smooth thin hood over the top).",
+	"tier2": {"t_on": 0.2, "dur": 0.5, "opacity": 0.45, "radius_m": 12000.0, "height_rel": 0.58, "half_m": 600.0},
+	"ice_cap": {"t_on": 0.09, "dur": 0.12, "opacity": 0.35, "r_rel": 1.08, "lift": 0.2},
+
+	"_why_stem": "c1 sev2: sandy-ochre corkscrew 'dust devil' of constant width, stuck into the cap like a stick. Dossier: wide dirty grey-brown stem ~3.5 km at first (IvyMike2: dark red-brown in shadow; wet coral and sea spray, not desert sand), flaring into the cap like a trumpet (mike_white_cap_late). Desaturated grey-brown, little meander, no twist, a trumpet top flare (~1.3x at the cap underside at 4 min), stem up to 0.4 of the cap radius (3.6 km wide at 60 s).",
+	"stem_color": [0.22, 0.17, 0.14],
+	"stem_density": 2.0,
+	"_why_stem_timing": "Dossier: 10-90 s a wide dirty stem under the lifting ball (film mike_boiling_cloud_dark: dark mass lifted above a stem column). The default dust front starts at 12 s and climbs at 0.75x the mean cloud rise (only ~2 km at 25 s, ~5.6 km at 60 s, so r1 showed a hazy wake tube under the 60 s cap). Afterwind dust and spray start at 8 s and climb at 1.1x: ~2.5 km at 25 s (into the ball bottom), joining the cap at ~50 s.",
+	"stem_delay": 8.0,
+	"stem_speed_rel": 1.1,
+	"stem_wobble": 0.12,
+	"stem_twist": 0.0,
+	"stem_top_flare": 1.5,
+	"stem_cap_ratio": 0.4,
+
+	"_why_wilson": "c1 sev2: at 4 s a self-luminous flattened pancake 1.9x the dome width swallowed the 'half-risen sun'. Dossier: a huge white Wilson cloud (~6-10 km) flashes over the dome at ~3-5 s. Rounder (flatten 0.55 -> 0.8), weaker (1.5 -> 0.9) and thinner (opacity 1.4 default -> 0.6; r4 night 4 s with 0.8: a clipped white dome ~1.4x the ball, still swallowing the limb) so the hemisphere limb stays readable through it, banded discs (0.8; the value is a 0..1 mix, the review's '3' would go negative), on at 1.5 s and gone by ~8 s (dur 4 -> 3 s).",
+	"wilson": 0.9,
+	"wilson_flatten": 0.8,
+	"wilson_start": 1.5,
+	"wilson_dur_s": 3.0,
+	"wilson_discs": 0.8,
+	"wilson_opacity": 0.6,
+
+	"_why_spray": "Signature: sea spray and wet coral at the base, not tan desert dust: the dust ring takes spray colours (the skirt is already spray-white in bombs.json).",
+	"dust_color": [0.80, 0.79, 0.76],
+
+	"_why_near_m": "c1 sev3: the review 'near' camera stood 1 km from ground zero, inside the 2.6 km fireball and the stem. Read by tools/render_all.py and make_screens.py (from bombs.json; review_set.py uses 0.35 x rec = 31.5 km): 30 km keeps the camera outside the ~6 km skirt and the 3-6 km stem.",
+
+	"_verified": "Renders docs/v2/tmp/tune/ivy_mike r1-r6 (960x540): zoom dawn 4-420 s, zoom night 4-420 s, near dawn 31.5 km 10-420 s, bunker dawn 4-120 s; logs clean (no SCRIPT ERROR).",
+	"near_m": 30000.0
+}

@@ -7,6 +7,15 @@ global uniform vec4 g_fog_sun;    // rgb: colour toward the sun (forward scatter
 global uniform vec3 g_sun_dir;
 global uniform vec4 g_fireball;        // xyz world pos, w radius
 global uniform vec4 g_fireball_color;  // rgb colour, w luminous intensity
+// Fireball light (v2.2, Explosion._update_lights). The DirectionalLight "FireKey" shines from the
+// fireball through the camera with the irradiance at the camera; shaders rescale it per point.
+global uniform vec4 g_fb_light;   // xyz: world direction from the camera toward the fireball, w: its distance (m), 0 = off
+global uniform vec4 g_fb_irr;     // rgb: linear colour x irradiance at the camera, w: irradiance at the camera (noon suns)
+// Near-field fireball shadows (v2.3): the OmniLight3D "FireLight" at the ball carries only a shadow
+// map (energy ~0) for the ground around ground zero; x: its range (m, 0 = off), y / z: distances from
+// the ball (fractions of the range) over which the FireKey's camera-ray shadow takes over again,
+// w: height of the light above the ball's centre (m).
+global uniform vec4 g_fb_shadow;
 // Camera exposure multiplier. Godot folds the exposure into lit shading but NOT into unshaded
 // output or custom FOG colours, so those must be multiplied explicitly.
 global uniform float g_exposure;
@@ -35,11 +44,85 @@ float atm_humidity() {
 	return clamp((2200.0 - g_fog.y) / 800.0, 0.0, 1.0);
 }
 
-// Haze colour (not exposed) for a view direction: away-from-sun colour plus the forward lobe.
-vec3 atm_haze_color(vec3 v) {
+// ---- fireball light (v2.2)
+// "Noon sun" units: the noon sun's DirectionalLight energy.
+const float ATM_SUN_ENERGY = 3.2;
+// Hemisphere-mean radiance of the noon sky per noon sun (sky.gdshader at noon, sky_i 22).
+const vec3 ATM_SKY_PER_SUN = vec3(0.33, 0.51, 0.87);
+// Display knee of the fireball light (Explosion.fb_knee mirrors it). Exposed irradiance x below ~1
+// stays linear; above, a Reinhard shoulder at ATM_FB_KNEE plus a slow logarithmic tail, so lit
+// surfaces stay below display white (albedo 0.25: ~0.6 at x = 10, ~0.9 at x = 100) and keep their
+// shading and their inverse-square falloff (near objects stay brighter than far ones) instead of
+// all clipping to one flat colour (c2 review: HE flames lit trees and houses lime / white).
+const float ATM_FB_KNEE = 2.5;
+const float ATM_FB_TAIL = 0.35;
+
+// Haze transmittance over a slant distance d (BlastPhysics.transmittance).
+float atm_fb_transmittance(float d) {
+	float k = mix(0.14, 0.24, clamp((2200.0 - g_fog.y) / 800.0, 0.0, 1.0));
+	return exp(-k * pow(max(d, 0.0) / 1000.0, 0.44));
+}
+
+// Irradiance (noon suns, normal incidence) of the fireball at world point p: inverse square from
+// the value at the camera, through the haze. l = unit direction from p toward the ball.
+float atm_fb_irradiance(vec3 p, out vec3 l) {
+	vec3 v = g_fireball.xyz - p;
+	float d = max(length(v), 1e-3);
+	l = v / d;
+	if (g_fb_light.w <= 0.0 || g_fb_irr.w <= 0.0) {
+		return 0.0;
+	}
+	float r = max(g_fireball.w, 1.0);
+	float dd = max(d, r);
+	float dr = max(g_fb_light.w, r);
+	return g_fb_irr.w * (dr * dr) / (dd * dd) * atm_fb_transmittance(dd) / atm_fb_transmittance(dr);
+}
+
+// Soft display knee for an irradiance e (suns): the factor that maps e to the displayed value.
+float atm_fb_knee(float e) {
+	float x = max(e * ATM_SUN_ENERGY * g_exposure, 0.0);
+	if (x < 1e-4) {
+		return 1.0;
+	}
+	float y = x / (1.0 + x / ATM_FB_KNEE) + ATM_FB_TAIL * log(1.0 + x / ATM_FB_KNEE);
+	// (below the knee the tail adds ~ATM_FB_TAIL / ATM_FB_KNEE: keep the linear part at 1)
+	return y / (x * (1.0 + ATM_FB_TAIL / ATM_FB_KNEE));
+}
+
+// Weight (0..1) of the near-field shadow light at world point p (g_fb_shadow).
+float atm_fb_near_w(vec3 p) {
+	if (g_fb_shadow.x <= 0.0) {
+		return 0.0;
+	}
+	return 1.0 - smoothstep(g_fb_shadow.y, g_fb_shadow.z, length(p - g_fireball.xyz) / g_fb_shadow.x);
+}
+
+// The whole sky lit by the fireball: its light at the camera scattered by the air above (Rayleigh-
+// blued, brighter toward and away from the ball and at the horizon). A low source lights the air
+// above the observer side-on (Rayleigh phase near its minimum) and only up to its own distance:
+// ~0.35 of the noon sky per sun for a distant ball, less for a near one (the lit air path is about
+// as long as the distance to the ball: 1 - exp(-d / 3 km), the low haze layer). Radiance, not exposed.
+vec3 atm_flash_sky(vec3 v) {
+	if (g_fb_irr.w <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 c = g_fb_irr.rgb / g_fb_irr.w;
+	c /= max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+	float mu = dot(v, g_fb_light.xyz);
+	float shape = 0.75 * (1.0 + mu * mu) * (1.0 + 1.2 * exp(-max(v.y, 0.0) * 6.0)) / 1.5;
+	return g_fb_irr.w * 0.35 * (1.0 - exp(-g_fb_light.w / 3000.0)) * shape * c * ATM_SKY_PER_SUN;
+}
+
+// Ambient sky reflections are cached by the renderer. Their horizon must
+// depend on the sky preset, never on a transient from the last camera cut.
+vec3 atm_base_haze_color(vec3 v) {
 	float mu = max(dot(v, normalize(g_sun_dir)), 0.0);
 	float sun_k = pow(mu, 6.0) * 0.8 + pow(mu, 40.0) * 1.5;
 	return (g_fog_color.rgb + g_fog_sun.rgb * sun_k) * g_fog_color.w;
+}
+
+vec3 atm_haze_color(vec3 v) {
+	return atm_base_haze_color(v) + atm_flash_sky(v);
 }
 
 // Colour (unit luminance) of the fireball light scattered by the air: the incandescence

@@ -1,0 +1,52 @@
+{
+  "_about": "Tallboy (b03) v2 art overrides after review c1 (docs/v2/review/c1/b03_tallboy, SYNTHESIS 3/tallboy). Dossier sizes/timings kept: dome 3-6 m x 30-40 m at 0.05-0.4 s, vent 0.3-1 s, column 60-120 m by 2-3 s, base surge 100-200 m at 2-6 s, cloud ~180 m at 30 s and ~300 m at 2 min, crater 30 x 10 m.",
+
+  "_why_col_top_keys": "Floating-ball ending (sev 3). v1 squashed the stem to 25 % (the 8 s 'UFO disc') while the puff kept its height, leaving clear sky between them. Keys = the v1 rise curve unchanged to 4 s (60 m at 1 s, 97 m at 2 s, 111 m at 4 s), then the dust column climbs slowly WITH the residual cloud, so the cloud always sits on a column rising out of the surge (refs tp_ess_residual_cloud, h4_subkt_dust_column_tilting). The head uses the same keys: cloud top ~175 m at 30 s, ~225 m at 60 s, ~290 m at 2 min (dossier ~180 m / ~300 m).",
+  "col_top_keys": [[0.32, 0.0], [0.45, 15.0], [0.6, 30.0], [0.8, 46.5], [1.0, 60.0], [1.5, 83.0], [2.0, 96.7], [2.5, 104.6], [3.0, 109.3], [4.0, 111.4], [8.0, 114.0], [15.0, 126.0], [30.0, 142.0], [60.0, 185.0], [120.0, 240.0], [240.0, 262.0]],
+  "_why_cap": "The cloud condenses from the crown top over 3 s (cap_center_k 0.5 -> 0.9, cap_appear 1.5 -> 3.0, SYNTHESIS item 1) instead of being unwrapped from inside the column as a ready-made ball; its extra rise is small (280 -> 40 m) because the column keys carry the climb.",
+  "cap_center_k": 0.9,
+  "cap_appear": 3.0,
+  "cap_rise": 40.0,
+  "_why_col_rise": "With col_top_keys col_rise only sets the start of the cap growth, the spread time and the stem updraft scroll (h/col_rise*0.3): 3.5 keeps the scroll ~10-15 m/s although the column top now reaches 140-240 m.",
+  "col_rise": 3.5,
+  "_why_col_spread": "0.6 -> 0.15: the late dust column stays narrower than the cloud (ref tp_ess_residual_cloud: column ~40-50 % of the cloud width) instead of a 180 m wide funnel (part of the v1 'disc').",
+  "col_spread": 0.15,
+  "_why_col_density": "Ejecta geyser until 4.5 s, then a thinning dust veil from the ground into the cloud base (stand-in for the col_veil [5,90,0.3] code request): linear fade 4.5 s -> 68.5 s gives ~0.57 at 8 s, ~0.50 at 15 s, ~0.36 at 30 s, ~0.08 at 60 s (col_veil asked ~0.09 at 60 s). col_fall_time also sets the audio fallback roar (col_rise + col_fall_time = 35.5 s: envelope peak ~7.5 s, long rumble). Lower base density than v1 (1.1 -> 0.6, the column is opaque from ~0.2): sky can show between the jets.",
+  "col_density": 0.6,
+  "col_fall": 4.5,
+  "col_fall_time": 32.0,
+
+  "_why_jets": "Geyser signature (sev 3, SYNTHESIS item 2): discrete radial soil jets with sky between their tips instead of a soft heart (refs tp_ess_ejecta_spikes, sd_far_ejecta_spikes, Tirpitz C4775): jet_amount 0.3 -> 1.0 (full jet contrast), crisp billow edges (col_detail 0 -> 1.0), no waist bulge, a smaller foot flare (breaks the heart outline). Jets dissolve into the dust column as the ejecta falls back (ballistic flight of ~100 m: back on the ground by ~9 s).",
+  "jet_amount": 1.0,
+  "jet_fade_s": [4.0, 10.0],
+  "col_detail": 1.0,
+  "col_waist": 0.0,
+  "col_flare": 1.8,
+  "_why_col_radius": "Bigger noise cells (they scale with col_radius) so the crown breaks into lumps instead of hair-fine streaks; col_cone 3.2 -> 2.3 keeps the crown width (13 x 3.3 = 43 m vs 10 x 4.2 = 42 m). Foot ~47 m wide (flare 1.8): the 30 m crater plus lip.",
+  "col_radius": 13.0,
+  "col_cone": 2.3,
+
+  "_why_colors": "Soil column too chocolate for the pale ground (sev 2): stem 0.15/0.11/0.075 -> 0.24/0.19/0.14 (SYNTHESIS item 5; fresh subsoil, darker than the sun-bleached sand 0.60/0.52/0.40). Crown smoke grey-white at 1-4 s (Torpex D1: white Al2O3 smoke from 18 % aluminium plus TNT soot and soil dust; Tirpitz C4775 white-grey crown). The smoke dilutes while the fine soil dust stays, so the cloud turns dust-tan by ~15 s (whiten_s 40 -> 15: a white cap on a brown trunk read as cotton on a stick at 8-60 s; refs tp_ess_residual_cloud, h4_subkt_dust_column_tilting: column and cloud are one dirty tan mass); residual cloud dirty brown-grey (dossier).",
+  "stem_color": [0.24, 0.19, 0.14],
+  "head_color_early": [0.44, 0.42, 0.38],
+  "head_color_late": [0.36, 0.31, 0.25],
+  "whiten_s": 15.0,
+
+  "_why_debris": "Clods and blocks on ballistic arcs instead of 1-3 px specks (SYNTHESIS item 3): 3500 x 0.45 m -> 600 x 1.2 m, 75 -> 45 m/s (vertical apex ~100 m = the column height); fresh-subsoil colour. Launch cone 28 -> 42 deg from vertical (cratering ejecta leave at up to ~45 deg; Ess spikes lean out that far): with 28 deg nearly every clod stayed hidden inside the opaque column at 2-4 s.",
+  "debris_count": 600,
+  "debris_size": 1.2,
+  "debris_speed": 45.0,
+  "debris_color": [0.28, 0.22, 0.16],
+  "debris_cone": 42.0,
+
+  "_why_surge": "The base surge vanished by 21 s: its lifetime is tied to surge_tau in the code (fade 4 tau -> 8 tau). tau 2.5 -> 6 s keeps the dossier timing (core radius R ~92 m at 6 s, ~150 m at 15 s, ~162 m at 30 s; the visible front reaches ~1.2 R: ~110 m at 6 s, ~195 m late; dossier 100-200 m at 2-6 s) and keeps the bank full to ~25 s, ~80 % at 30 s, ~20 % at 45 s, gone by ~50 s; a longer life needs surge_life [code]. surge_r stays 150 (185 put the visible front at ~250 m at 15 s in the near view). A taller rolling bank (h1 12 -> 22 m, SYNTHESIS item 4).",
+  "surge_tau": 6.0,
+  "surge_r": 150.0,
+  "surge_h0": 4.0,
+  "surge_h1": 22.0,
+
+  "_why_heave": "Heave beat (SYNTHESIS item 6, dossier dome 0.05-0.4 s): full 6 m dome by 0.18 s instead of 0.25 s, coloured as dark heaved soil; the spall dust sheet takes the ground colour (sand albedo x 0.95) instead of the near-white default 0.66/0.58/0.48.",
+  "dome_time": 0.18,
+  "dome_color": [0.36, 0.30, 0.24],
+  "dust_color": [0.57, 0.49, 0.38]
+}

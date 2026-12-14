@@ -17,7 +17,12 @@ uniform float t_launch = 0.0;     // global delay
 uniform float drag = 0.6;         // 1/s for a 0.2 m piece (terminal ~16 m/s)
 uniform vec3 base_col = vec3(0.35, 0.29, 0.22);
 uniform float hot = 0.0;          // incandescent fragments (0..1)
-uniform float min_px = 0.9;       // pieces smaller than this on screen are not drawn
+uniform float min_px = 1.3;       // pieces smaller than this on screen are not drawn
+// the explosion's dust column and cap, local to ground zero: clods inside them are in their shadow
+// (they were drawn fully sunlit: pale specks with bluish fringes in front of dark columns)
+uniform vec3 gz = vec3(0.0);
+uniform vec4 shade_stem = vec4(0.0);   // x top (m), y radius (m), z density
+uniform vec4 shade_head = vec4(0.0);   // x centre y (m), y radius (m), z density
 
 varying vec3 v_world;
 varying float v_glow;
@@ -79,6 +84,12 @@ void vertex() {
 	v_glow = hot * exp(-t / 0.08);
 	// dust coating: the clods are as pale as the soil they came from on top, darker below
 	v_shade = 0.75 + 0.25 * nw.y;
+	// inside the dust column / cap: shadowed (and mostly hidden by the volume in front)
+	vec3 pl = pw - gz;
+	float rxz = length(pl.xz);
+	float in_s = smoothstep(shade_stem.y * 1.1, shade_stem.y * 0.5, rxz) * (1.0 - smoothstep(shade_stem.x * 0.9, shade_stem.x * 1.1, pl.y)) * clamp(shade_stem.z, 0.0, 1.0);
+	float in_h = smoothstep(shade_head.y * 1.05, shade_head.y * 0.55, length(pl - vec3(0.0, shade_head.x, 0.0))) * clamp(shade_head.z, 0.0, 1.0);
+	v_shade *= 1.0 - 0.8 * max(in_s, in_h);
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 }

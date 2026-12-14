@@ -1,0 +1,60 @@
+{
+  "_about": "v2 art overrides for #4 Grand Slam (merged over bombs.json profile). Review c1 b04 score 3. Physics unchanged: col_height 220, col_rise 1.6, col_delay 0.38, cloud_top 350, crater 19 x 10 m, dome 35-40 m x 5-8 m (research_values.json key_timings). Round 2: every key re-checked against renders docs/v2/tmp/tune/grand_slam/g1z..g6n (zoom noon/night, near 1750 m).",
+
+  "_why_column": "sev3 'UFO + floating cloud' 8-60 s: no collapse (col_fall 0; the code fades a falling column to 0 while the head stays at the peak). The column stays attached and thins with the head (col_fade = cap_fade = 40 s: both still present at 60 s). col_spread 0: the residual column keeps its width (render g1z: a narrowing column read as a tornado funnel).",
+  "col_fall": 0.0,
+  "col_fade": 40.0,
+  "col_spread": 0.0,
+  "cap_center_k": 0.85,
+
+  "_why_cap": "sev2 late cloud too big / still rising: dossier top 350 m, cap 150 m. cap_rise 80 over 120 s (head centre 0.85 x 220 m + rise) puts the top at ~290-300 m at 60 s and ~310-330 m at 120 s (+ billow lumps); cap_late_grow 0.3 keeps the cloud 140 m (4 s) -> ~157 m (60 s) wide instead of 230 m.",
+  "cap_rise": 80.0,
+  "cap_late_grow": 0.3,
+  "cap_grow_time": 120.0,
+  "cap_fade": 40.0,
+  "cap_aspect": 0.5,
+
+  "_why_jets": "sev3 signature (Arnsberg photo, tp_ess_ejecta_spikes): the dome bursts into discrete dark soil jets under a light crown, 0.4 to ~3 s, then the column is dust. col_detail 1 = crisp column edges (review: soft smoke vase). Silhouette: cone 0.9, flare 2.4, waist 0 -> flared base (fallback skirt), top 1.8x the mid radius; col_cone is static, so a stronger cone made the 8-60 s column an inverted funnel (g1z).",
+  "jet_amount": 0.9,
+  "jet_fade_s": [1.2, 3.0],
+  "col_cone": 0.9,
+  "col_flare": 2.4,
+  "col_waist": 0.0,
+  "col_detail": 1.0,
+  "billow_sharp": 1.7,
+
+  "_why_crown": "sev2 white blobs in the column at 2-4 s: the crown condenses later and thinner (cap_appear 2.5, head_density 0.4) and sits on the column top (cap_center_k 0.85: the head base overlaps the fading column top so the 60 s cloud is not a puff on a bent stick, g2z/g4r).",
+  "cap_appear": 2.5,
+  "head_density": 0.4,
+
+  "_why_palette": "sev2 three unrelated palettes (black column, grey cumulus, cream surge): one soil family. Light grey-tan crown early (gas + fine dust, Arnsberg), tan dust cloud from ~15 s, medium-brown column (dense ejecta reads darker through optical depth), surge/dust/dome from the same soil.",
+  "head_color_early": [0.50, 0.44, 0.36],
+  "head_color_late": [0.45, 0.38, 0.29],
+  "whiten_s": 15.0,
+  "stem_color": [0.34, 0.28, 0.21],
+  "col_density": 1.0,
+  "skirt_color": [0.45, 0.39, 0.31],
+
+  "_why_heave": "sev3 first beat: for a charge 20 m deep the air shock is weak (air coupling 0.08): only a thin (<= 1.5 m), short soil-coloured spall-dust skin, so the 40 m x 8 m dome of fresh dark soil reads (dossier dome 35-40 m x 5-8 m: dome_r 20 is the Gaussian footprint radius).",
+  "dust_wall": 0.35,
+  "dust_wall_h_max": 1.5,
+  "dust_wall_tau": 0.08,
+  "dust_color": [0.45, 0.39, 0.31],
+  "dome_color": [0.31, 0.25, 0.19],
+  "dome_r": 20.0,
+  "dome_h": 8.0,
+
+  "_why_surge": "sev2 flat surge mesa: taller (30 m), thinner, slower base surge that still lingers at 60 s (tau 8: fades 34-66 s). Wind stays at the bombs.json 2.2 m/s.",
+  "surge_h0": 8.0,
+  "surge_h1": 30.0,
+  "surge_tau": 8.0,
+  "surge_density": 0.3,
+
+  "_why_vent": "sev1 no night beat: dossier 'optional dull vent glint <= 0.2 s' at the dome rupture. 0.26-0.38 s, 2200 -> 1500 K, radius <= 3.5 m, mostly inside the 8 m dome: at night it lights the dome cracks orange (g3n: ~10x the moonlit ground), at noon only its top peeks out for ~0.03 s before the column (col_delay 0.38) covers it (g2z showed a 10 m peach ball with radius 5 / 0.16 s). Column kinds light the scene at x0.05: no flash, no exposure change.",
+  "vent_glow": 0.8,
+  "vent_time": 0.26,
+  "vent_duration": 0.12,
+  "vent_radius": 3.5,
+  "vent_height": 10.0,
+  "vent_temp": [2200.0, 1500.0]
+}

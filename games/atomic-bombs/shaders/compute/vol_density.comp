@@ -1,0 +1,26 @@
+// v2 explosion volume — light volume pass A: coarse extinction (1/m) of every structure except
+// the fireball at the voxel centres of the light box (box-local, wind included).
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+#include "vol_params.glh"
+
+layout(set = 0, binding = 1) uniform sampler3D noise_a;
+layout(set = 0, binding = 2) uniform sampler3D noise_b;
+layout(r16f, set = 0, binding = 3) uniform restrict writeonly image3D out_sigma;
+
+#include "vol_fields.glh"
+
+void main() {
+	ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
+	ivec3 dims = ivec3(P.lv_dims.xyz);
+	if (any(greaterThanEqual(v, dims))) {
+		return;
+	}
+	vec3 ext = P.lbox_max.xyz - P.lbox_min.xyz;
+	vec3 p0 = P.lbox_min.xyz + (vec3(v) + 0.5) / vec3(dims) * ext;
+	// footprint of one voxel: the coarse fields need no detail below it
+	g_fpm = P.lbox_max.w;
+	float s = coarse_extinction(p0);
+	imageStore(out_sigma, v, vec4(min(s, 60000.0)));
+}

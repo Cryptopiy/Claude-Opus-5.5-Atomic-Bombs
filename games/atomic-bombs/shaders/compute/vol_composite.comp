@@ -1,0 +1,316 @@
+// v2 explosion volume — full-resolution composite.
+//  1. Depth-aware upsampling of the accumulated low-res volume: the 4 bilinear neighbours are
+//     weighted by how well the scene distance each of them was marched against matches this
+//     pixel's scene distance (no halos around the bunker frame, towers or the horizon).
+//  2. The shock front as a refraction lens: a thin spherical shell (Dawson thin-shell profile; the
+//     Mach stem below the triple point is stronger; the ground-reflected wave is a second shell)
+//     displaces whatever lies BEHIND it (depth-tested against the scene and the volume) and draws a
+//     faint schlieren rim, plus an optional thin condensation veil in humid air.
+//  3. color = scene * (1 - alpha) + volume (premultiplied, exposed HDR).
+// When the lens is active the scene is read from a copy (scene_copy) at the displaced position.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#include "vol_params.glh"
+
+layout(set = 0, binding = 1) uniform sampler2D vol_color;   // accumulated history (low-res)
+layout(set = 0, binding = 2) uniform sampler2D vol_depth;   // (volume distance, scene distance) low-res
+layout(set = 0, binding = 3) uniform sampler2D depth_tex;   // full-res scene depth
+layout(set = 0, binding = 4) uniform sampler2D scene_copy;  // full-res colour copy (lens only)
+layout(rgba16f, set = 0, binding = 5) uniform restrict image2D color_img;
+layout(set = 0, binding = 6) uniform sampler3D noise_b;
+#include "vol_atmos.glh"
+
+vec3 view_dir(vec2 uv) {
+	vec4 v = P.inv_proj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	v.xyz /= v.w;
+	return normalize(mat3(P.cam_basis) * v.xyz);
+}
+
+float scene_dist(vec2 uv) {
+	float depth = textureLod(depth_tex, uv, 0.0).r;
+	if (depth <= 0.0) {
+		return 1e12;
+	}
+	vec4 vp = P.inv_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	vp.xyz /= vp.w;
+	return length(vp.xyz);
+}
+
+// Shock front as a lens (R2 section 8.2): a thin compressed shell (index step dn from
+// Rankine-Hugoniot, thickness delta ~ the leading part of the positive phase) deflects a ray whose
+// closest approach lies beta inside the front by
+//   eps = sqrt(2) dn sqrt(R / delta) (1 - 2 x D(x)) / x,   x = sqrt(beta / delta), D = Dawson's integral
+// (+ = toward the centre): the background is squeezed just inside the front and stretched further in,
+// a refraction ripple. The background shifts by eps times its parallax behind the front. A uniform sky
+// does not change under a shift, so the front also gets a schlieren rim: a thin brighter edge where the
+// rays converge and a darker band where they spread, scaled by the physical deflection and faded when
+// the front is thinner than a pixel. Below the triple point (beyond the Mach-stem formation range)
+// the fused Mach stem is stronger; the wave reflected from the ground (a shell centred on the image
+// point under the burst) exists behind the incident front above the triple point: the pale dome under
+// a low air burst. Terrain in front of a shell hides it (depth test at the shell entry).
+float px_per_rad() {
+	vec4 v = P.inv_proj * vec4(0.0, 1.0, 1.0, 1.0);
+	v.xyz /= v.w;
+	float tan_half = abs(v.y / min(v.z, -1e-6));
+	return P.sizes.w * 0.5 / max(tan_half, 1e-6);
+}
+
+float dawson(float x) {
+	float x2 = x * x;
+	return x * (1.0 + 0.2475 * x2) / (1.0 + 0.9142 * x2 + 0.495 * x2 * x2);
+}
+
+// closest approach of the view ray to the shell centre c (false: the front has passed the camera,
+// or it lies behind it)
+bool shell_geom(vec3 ro, vec3 rd, vec3 c, float R, out float tc, out float beta, out vec3 pt, out vec3 nrm) {
+	vec3 oc = c - ro;
+	tc = dot(oc, rd);
+	beta = -1.0;
+	pt = vec3(0.0);
+	nrm = vec3(0.0, 1.0, 0.0);
+	if (dot(oc, oc) <= R * R || tc <= 0.0) {
+		return false;
+	}
+	pt = ro + rd * tc;
+	vec3 perp = pt - c;
+	float b = length(perp);
+	beta = R - b;
+	nrm = perp / max(b, 1e-3);
+	return true;
+}
+
+// one shell: xy = background shift (px), z = rim (relative luminance). dn: index step used for the
+// shift (art amount included), dn_rim: physical index step for the rim, k: visibility 0..1
+vec3 shell_lens(float R, float d, float beta, float tc, vec3 nrm, float scene_t, float dn, float dn_rim, float rim_gain, float k, float ppr) {
+	float pix_m = tc / ppr;
+	float xmin = sqrt(clamp(pix_m * 0.5 / d, 1e-4, 4.0));
+	float x = sqrt(max(beta / d, xmin * xmin));
+	float e = (1.0 - 2.0 * x * dawson(x)) / x;
+	float g = 1.41421356 * sqrt(R / d);
+	// a nearby background barely moves; the sky moves by the full deflection
+	float par = scene_t > 1e11 ? 1.0 : clamp((scene_t - tc) / max(scene_t, 1.0), 0.0, 1.0);
+	float max_px = P.shock_misc.w * P.sizes.w / 1080.0;
+	float sh = clamp(g * dn * e * ppr * par, -max_px, max_px) * k;
+	vec3 right = P.cam_basis[0].xyz;
+	vec3 up = P.cam_basis[1].xyz;
+	vec2 sdir = vec2(dot(nrm, right), -dot(nrm, up));
+	sdir /= max(length(sdir), 1e-6);
+	// + eps bends the ray toward the centre: this pixel sees the background from further in
+	vec2 shift = -sdir * sh;
+	// rim: strength from the deflection at beta = delta / 4 (1.63 dn sqrt(R/delta), 1 at ~1 mrad),
+	// saturating; width >= 1.2 px. A front thinner than a pixel averages its contrast away
+	// (~ delta / pixel), down to a faint floor (art)
+	float rim_w = max(d, pix_m * 1.2);
+	float xb = beta / rim_w;
+	float prof = exp(-2.5 * xb * xb) - 0.3 * exp(-pow((xb - 2.2) / 1.1, 2.0));
+	float s1 = 1.63 * dn_rim * sqrt(R / d) / 1.0e-3;
+	float strength = 1.5 * s1 / (0.5 + s1);
+	float rim = rim_gain * strength * prof * k * mix(0.3, 1.0, clamp(d / (pix_m * 1.2), 0.0, 1.0));
+	return vec3(shift, rim);
+}
+
+// The front is not a perfect sphere: its strength varies along it - large patches and a finer
+// breakup (0.3 .. 1.7 x), so the rim never reads as a clean drawn line; the refraction of the sky
+// gradient and the terrain carries most of the read
+float rim_mod(vec3 nrm, float R) {
+	float lo = textureLod(noise_b, nrm * 0.55 + vec3(0.31, 0.77, R * 1e-4), 0.0).r;
+	float hi = textureLod(noise_b, nrm * 2.6 + vec3(0.63, 0.12, R * 1.7e-4), 0.0).r;
+	return 0.3 + 1.4 * smoothstep(0.3, 0.75, lo * 0.65 + hi * 0.35);
+}
+
+// xy = background shift (px), z = rim, w = distance of the nearest active shell's tangent point
+// (1e12 = none); cond = condensation veil amount
+vec4 shock_lens(vec3 ro, vec3 rd, float scene_t, out float cond) {
+	cond = 0.0;
+	vec4 res = vec4(0.0, 0.0, 0.0, 1e12);
+	float R = P.shock.x;
+	if (R <= 1.0 || P.shock.z <= 0.0) {
+		return res;
+	}
+	float ppr = px_per_rad();
+	float d = max(P.shock.w, 0.05);
+	vec3 c = vec3(0.0, P.shock.y, 0.0);
+	float tc;
+	float beta;
+	vec3 pt;
+	vec3 nrm;
+	float tp_h = P.shock_misc.x;
+	if (shell_geom(ro, rd, c, R, tc, beta, pt, nrm)) {
+		float pix_m = tc / ppr;
+		float cond_w = max(P.shock_misc.z, 1.0);
+		float s_max = max(d * 8.0, P.shock_misc.y > 0.0 ? cond_w * 5.0 : 0.0) + pix_m * 3.0;
+		float yl = pt.y;
+		// dome above the ground (local y = 0), soft at the ground line
+		float above = smoothstep(0.0, max(d, 1.0), yl);
+		// terrain in front of the shell hides it
+		float t_entry = tc - sqrt(max(2.0 * R * max(beta, 0.0), 0.0));
+		if (beta > 0.0 && beta < s_max && above > 0.0 && scene_t >= t_entry) {
+			// Mach stem: below the triple point, beyond the formation range, the fused front is stronger
+			float stem = 0.0;
+			if (tp_h > 0.0 && length(pt.xz) > P.shock_refl.z) {
+				stem = 1.0 - smoothstep(tp_h * 0.85, tp_h * 1.15, yl);
+			}
+			float gain = 1.0 + stem * P.shock_refl.w;
+			// (the stem's edge also reads brighter: a pale band hugging the ground ahead of the dust,
+			// up to the triple point - its physical rim strength saturates, so an art factor)
+			vec3 l = shell_lens(R, d, beta, tc, nrm, scene_t, P.shock.z * gain, P.shock_rim.y * gain, P.shock_rim.x * rim_mod(nrm, R) * (1.0 + 1.5 * stem), above, ppr);
+			res.xy += l.xy;
+			res.z += l.z;
+			res.w = tc;
+			if (P.shock_misc.y > 0.0) {
+				float xc = beta / cond_w;
+				float band = xc * xc * exp(2.0 - 2.0 * xc);
+				// patchy: only where the air is humid enough (never a clean geometric outline)
+				vec3 hp = nrm * 0.8 + vec3(xc * 0.12, 0.0, R * 1e-4);
+				float hn = textureLod(noise_b, hp, 0.0).r * 0.75 + textureLod(noise_b, hp * 2.2 + 0.5, 0.0).r * 0.25;
+				band *= smoothstep(0.3, 0.7, hn);
+				cond = P.shock_misc.y * band * 0.2 * smoothstep(0.5, 2.0, cond_w / pix_m) * above;
+			}
+		}
+	}
+	// ---- the wave reflected from the ground (image point under the burst)
+	float Rr = P.shock_refl.x;
+	if (Rr > 1.0 && P.shock_refl.y > 0.0) {
+		vec3 cr = vec3(0.0, -P.shock.y, 0.0);
+		float tc2;
+		float beta2;
+		vec3 pt2;
+		vec3 nrm2;
+		if (shell_geom(ro, rd, cr, Rr, tc2, beta2, pt2, nrm2)) {
+			float pix2 = tc2 / ppr;
+			float yl2 = pt2.y;
+			float t_entry2 = tc2 - sqrt(max(2.0 * Rr * max(beta2, 0.0), 0.0));
+			if (beta2 > 0.0 && beta2 < d * 8.0 + pix2 * 3.0 && yl2 > 0.0 && scene_t >= t_entry2) {
+				// behind the incident front and above the ground. Its radius (explosion.gd) makes it meet
+				// the incident front at the triple point: above it the reflected shell lies inside the
+				// incident one, below it outside (there the two have fused into the Mach stem), so the
+				// 'inside' test ends it exactly at the triple point - the Mach Y
+				float k2 = smoothstep(0.0, max(d, 1.0), yl2) * smoothstep(R + d, R - d * 3.0, length(pt2 - c));
+				if (k2 > 0.0) {
+					// shift with the same art amount as the incident front; rim from the physical step
+					float amt = P.shock.z / max(P.shock_rim.y, 1e-9);
+					vec3 l2 = shell_lens(Rr, d, beta2, tc2, nrm2, scene_t, P.shock_refl.y * amt, P.shock_refl.y, P.shock_rim.z * rim_mod(nrm2, Rr * 1.7), k2, ppr);
+					res.xy += l2.xy;
+					res.z += l2.z;
+					res.w = min(res.w, tc2);
+					if (P.shock_rim.w > 0.0) {
+						// pale dome under the ball: ground dust lofted at ground zero riding the reflected
+						// front - a translucent filled dome (the chord through a layer ~0.1 R_r thick
+						// behind the front) with a defined upper edge, densest low over ground zero,
+						// patchy
+						float wv = max(max(d * 3.0, Rr * 0.1), pix2 * 2.0);
+						float xv = beta2 / wv;
+						float body = smoothstep(0.0, 0.25, xv) * exp(-0.7 * xv);
+						// (texture fixed on the dome's surface where the ray enters it: sampled on the
+						// normal direction alone it was constant along each radius - a sunburst of spokes)
+						vec3 hp = (ro + rd * t_entry2 - cr) / max(Rr * 0.8, 1.0) + vec3(0.37, 0.0, Rr * 2e-4);
+						float hn = textureLod(noise_b, hp, 0.0).r * 0.7 + textureLod(noise_b, hp * 2.7 + 0.3, 0.0).r * 0.3;
+						float low = exp(-max(yl2, 0.0) / max(P.shock.y * 0.8, 1.0)) * smoothstep(Rr * 1.1, Rr * 0.3, length(pt2.xz));
+						cond += P.shock_rim.w * body * k2 * low * (0.45 + 0.55 * smoothstep(0.25, 0.65, hn)) * smoothstep(0.5, 2.0, wv / pix2);
+					}
+				}
+			}
+		}
+	}
+	return res;
+}
+
+// depth-aware upsampling of the low-res volume at uv (vdist: nearest volume depth of the taps)
+vec4 upsample(vec2 uv, float d_full, out float vdist) {
+	vec2 lp = uv * P.sizes.xy - 0.5;
+	ivec2 l0 = ivec2(floor(lp));
+	vec2 f = lp - vec2(l0);
+	ivec2 lmax = ivec2(P.sizes.xy) - 1;
+	vec4 acc = vec4(0.0);
+	float wsum = 0.0;
+	float best = 1e30;
+	vec4 best_c = vec4(0.0);
+	vdist = 1e12;
+	for (int j = 0; j < 2; j++) {
+		for (int i = 0; i < 2; i++) {
+			ivec2 q = clamp(l0 + ivec2(i, j), ivec2(0), lmax);
+			vec4 c = texelFetch(vol_color, q, 0);
+			vec2 dd = texelFetch(vol_depth, q, 0).xy;
+			float bw = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+			float rel = abs(dd.y - d_full) / (min(dd.y, d_full) * 0.04 + 0.5);
+			float dw = 1.0 / (1.0 + rel * rel);
+			float w = bw * dw + 1e-5;
+			acc += c * w;
+			wsum += w;
+			if (rel < best) {
+				best = rel;
+				best_c = c;
+			}
+			vdist = min(vdist, dd.x);
+		}
+	}
+	vec4 vol = acc / wsum;
+	if (wsum < 0.05) {
+		vol = best_c;
+	}
+	return vol;
+}
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 fsize = ivec2(P.sizes.zw);
+	if (px.x >= fsize.x || px.y >= fsize.y) {
+		return;
+	}
+	vec2 uv = (vec2(px) + 0.5) / P.sizes.zw;
+	float d_full = scene_dist(uv);
+
+	// ---- depth-aware upsampling
+	float vdist;
+	vec4 vol = upsample(uv, d_full, vdist);
+
+	// ---- shock lens
+	vec3 ro = P.cam_local.xyz;
+	vec3 rd = view_dir(uv);
+	float cond;
+	vec4 lens4 = shock_lens(ro, rd, d_full, cond);
+	vec3 lens = vec3(lens4.xy, cond);
+	if (lens4.w < 1e11 && vdist < 1e11 && vdist > lens4.w) {
+		// the volume lies behind the front: it is refracted (and rimmed) like the scene
+		float vd2;
+		vol = upsample(uv + lens4.xy / P.sizes.zw, d_full, vd2);
+		vol.rgb *= max(1.0 + lens4.z, 0.0);
+	}
+	// ---- heat haze: the hot plume around the fireball shimmers the background behind it
+	if (P.haze.x > 0.0 && P.haze.y > 0.0) {
+		vec3 hc = vec3(P.fireball_local.x, P.haze.z, P.fireball_local.z);
+		vec3 oc = hc - ro;
+		float tc = dot(oc, rd);
+		if (tc > 0.0 && d_full > tc) {
+			float b = length(ro + rd * tc - hc);
+			float k = 1.0 - clamp(b / P.haze.y, 0.0, 1.0);
+			if (k > 0.0) {
+				float par = d_full > 1e11 ? 1.0 : clamp((d_full - tc) / max(d_full, 1.0), 0.0, 1.0);
+				vec3 q = vec3(uv * vec2(P.sizes.z / P.sizes.w, 1.0) * 9.0, age() * 1.7);
+				vec2 n2 = vec2(textureLod(noise_b, q, 0.0).r, textureLod(noise_b, q + vec3(0.37, 0.61, 0.13), 0.0).r) - 0.5;
+				lens.xy += n2 * P.haze.x * k * k * par * (P.sizes.w / 1080.0) * 6.0;
+			}
+		}
+	}
+	vec4 scene;
+	if (P.shock.z > 0.0 || P.haze.x > 0.0) {
+		vec2 suv = uv + lens.xy / P.sizes.zw;
+		scene = textureLod(scene_copy, suv, 0.0);
+	} else {
+		scene = imageLoad(color_img, px);
+	}
+	if (lens4.w < 1e11 && lens4.w < d_full) {
+		scene.rgb *= max(1.0 + lens4.z, 0.0);
+	}
+	if (lens.z > 0.0) {
+		// thin condensation veil lit by the sun, the sky and the fireball, in the haze
+		float lit = 0.8;
+		vec3 ccol = vec3(0.95, 0.96, 1.0) * (P.sun_light.rgb * lit + P.ambient.rgb) + P.fireball_color.rgb * P.fireball_color.w * 0.01;
+		vec4 fog = atm_fog_local(ro, ro + rd * min(d_full, length(vec3(0.0, P.shock.y, 0.0) - ro)));
+		ccol = mix(ccol * P.sun_light.w, fog.rgb, fog.a);
+		scene.rgb = mix(scene.rgb, ccol, clamp(lens.z, 0.0, 0.6));
+	}
+	vec3 outc = scene.rgb * (1.0 - vol.a) + vol.rgb;
+	imageStore(color_img, px, vec4(outc, scene.a));
+}

@@ -1,98 +1,46 @@
-# How to run the game — a beginner's guide
+# Atomic Bombs 3.4 · Salt Light
 
-> 🇷🇺 Русский: [HOW_TO_RUN_RU.md](HOW_TO_RUN_RU.md)
+## Launch
 
-You don't need Godot, Python or anything else. The whole game is one file, `AtomicBombs.exe`.
+1. Download the [Windows x64 game](https://github.com/Cryptopiy/Claude-Opus-5.5-Atomic-Bombs/releases/download/v3.4.0/AtomicBombs-3.4-Windows-x64.zip). Extract the entire ZIP to a writable folder.
+2. Run **`Play v3.bat`**. Keep both EXEs, `runtime` and `tools` in this folder. Python and psutil are included. Keep the launcher window open while playing.
+3. Wait for the city to load. Press **L** for English, **F8** to walk the city or **F10** for Cinema.
 
-## 1. Check your PC
+Start with low volume. **F9** in the main menu opens comfort options. The scene includes sudden changes in light and sound. Disabling ringing selects the room mix. Monitoring volume does not normalise or scale the offline master.
 
-- **Windows 10 or 11, 64-bit.** To check: Start → Settings → System → About → "System type".
-- **A GPU with DirectX 12 support.** The explosions are heavy graphics: the stronger the GPU, the smoother. On a
-  weak GPU lower the quality in the menu (see section 5).
-- **Update your graphics driver** (NVIDIA App, AMD Adrenalin or Intel). An old driver is the most common reason a
-  game will not start.
+## Walk into town
 
-## 2. Download the game
+Choose **Explore on foot · F8** at the title, then an area or a number: 1 Gardens, 2 Market, 3 North depot, 4 Towers, 5 Weavers, 6 Quays, 7 Salt station. This is regular play, separate from the editing desk.
 
-1. Click: **[Download AtomicBombs.exe](https://github.com/Cryptopiy/Claude-Opus-5.5-Atomic-Bombs/releases/latest)**
-   (~119 MB). Or open the [Releases](https://github.com/Cryptopiy/Claude-Opus-5.5-Atomic-Bombs/releases/latest) page and
-   click `AtomicBombs.exe` under **Assets**.
-2. Your browser may warn that the file is not commonly downloaded. That is because it is new and has no paid code
-   signature. Choose "Keep" / "Keep anyway".
-3. Put the file wherever you like, for example on the Desktop.
+- Start in Gardens, walk along the pavement and through a passage into a courtyard. W/A/S/D move, Shift speeds up, hold the right mouse button and drag to look. You can see rooms beyond shop windows; buildings are not fully enterable.
+- Enter starts the fictional scene at 12 s. Space pauses or continues time. Keep walking on pause. Left/right moves one frame, Shift+left/right one second. A collapsed lintel blocks the front entrance: back away and walk around, or, if already inside, leave through the yard. Lightly affected entrances remain open. Home restores the intact town without moving you.
+- L switches day and night. R returns to the street start, Tab selects another area without resetting time. H hides or restores hints. Esc returns to the menu. U during live observation opens the same walk without local time control. The free camera remains separate in Cinema.
 
-## 3. Run it
+## Watch and edit
 
-1. Double-click `AtomicBombs.exe`.
-2. If a blue **"Windows protected your PC"** window appears, click **"More info"**, then **"Run anyway"**. Windows
-   shows this for any program without a paid signing certificate. It does not mean the file is dangerous.
-3. On the first start your antivirus may scan the file for a few seconds, and the game briefly shows
-   "WARMING UP SHADERS…". That is normal.
+- Choose **Cinema / Salt Light** or press **F10** at the title. Space plays or pauses. Tab switches between The Last Lamp and Sky over the Roofs. The regular opening watch from V2 remains on the first menu item.
+- T pauses at frame 960. Compare Post, Street, Roof, Aerial and Lamp without changing time. Buttons or F1…F9, 9 and 0 choose a view. J returns to your edit. H hides or restores the desk. Esc returns to the menu.
+- Left/right: frame step. Brackets: neighbouring cut. Home/End: selected range. I/O: first and last included frame; Out on the desk is exclusive. Ctrl+Backspace clears the range. R loops. M cycles 1×, 0.5×, 0.25×, 0.1×. B marks time; N returns, Shift+N restores a selected view too.
+- While paused, use right-drag to orbit, wheel for distance, Ctrl+wheel for field of view. F cycles focus across the station, cloud, fictional silhouette, lamp and a free point. Shift+F places a point in front of the camera. W/A/S/D, Q/E translate the point, Shift accelerates. The microphone is independent of the view.
+- X inserts a cut. K stores a camera key. Set two keys at different times for an eased move. Shift+Left/Right swaps neighbouring camera assignments without rescheduling events. Delete removes a cut except the first one. Ctrl+Z undoes changes.
+- Ctrl+S writes a new local edit. Ctrl+L opens the latest compatible version, Ctrl+Shift+L steps to an older one. Save before leaving Cinema.
 
-## 4. Your first explosion in 30 seconds
+## Render
 
-![Game menu](docs/guide/menu_ru.jpg)
+Press J to review your edit, check speed and In/Out, then Ctrl+R or Record. The title shows progress; Esc cancels the take. It uses the running game, never a second renderer. This is offline 3840 × 2160 at 60 fps, not a real-time guarantee. Cost depends on framing, nearby geometry and available memory. A full normal-speed take needs up to 49 GB free for the conservative preflight check, actual PNG size varies.
 
-*(The menu starts in Russian; switch to English with **EN** at the bottom right.)*
+Open **%APPDATA%\Godot\app_userdata\Atomic Bombs V3 Terrace\SaltLight\Terrace34\Renders**. Edits are in **Cuts** alongside it. Each take has a new folder. Import salt_000000.png onward as a 60 fps sequence, align sound.wav to the first image, and check result.json for success. A 24-second take at 1× contains 1440 PNGs, a 48 kHz stereo WAV with 1,152,000 sample frames, frames.csv and cuts.json. Slow motion changes playback pitch as well as time.
 
-1. The terminal menu opens. **On the left** is the list of 20 bombs — click any (or use ↑ ↓).
-2. **On the right** click "► RECOMMENDED RANGE" — safe and with a good view. If you place the bomb too close, the
-   game asks you to confirm: the bunker may be destroyed.
-3. Press the big red **LAUNCH** button (or Enter).
-4. Watch through the bunker window. **Mouse wheel** = binoculars. The sound arrives after the flash, as in real
-   life: at long range it takes tens of seconds, and a small bomb far away may not be audible at all.
-5. **Tab** opens the menu again to pick another bomb. **R** resets.
-6. Language: **RU / EN** at the bottom right.
+Optional: from PowerShell in this folder, run `& ".\Play v3.bat" --render-lamp ".\First take"` or `& ".\Play v3.bat" --render-roofs ".\Second take"` with a new destination. Each goes through the guarded launcher and records a full 24-second cut without playing sound through your speakers. Run one at a time.
 
-### Main keys
+For a clean, continuous residential tracking shot use `& ".\Play v3.bat" --render-street ".\My walk"` with a new folder. It records a 14-second, 1920 × 1080/60 uncut walk from before the scene to its aftermath. Look in the Renders subfolder for PNGs, a stereo WAV, frame list and result. If the watchdog reports memory pressure, retry when resources are available; do not bypass it.
 
-| Key | What it does |
-|---|---|
-| Mouse | look around |
-| Mouse wheel | binoculars (zoom) |
-| Tab | menu |
-| Space | pause |
-| `[` / `]` | slow down / speed up time |
-| C | free camera outside (WASD, Q/E) |
-| 1–4 | camera angles: bunker, side, low, orbit |
-| T / H | time of day / humidity |
-| F1 | hide the interface |
-| F11 | full screen ↔ window |
-| F12 | screenshot |
-| Esc | quit the game (asks first) |
+Verify the main executable against SHA256.txt. PACKAGE.sha256 lists the other supplied files, excluding user captures and later logs.
 
-Full list: [README](README_EN.md#-controls).
+## Continuous view in Gardens
 
-## 5. If something goes wrong
+From the title choose **F8 → V** or the Gardens travelling button. This is a 14-second uninterrupted walk on the ordinary map, not a cutscene loaded in its place. Space pauses, left/right steps; move with WASD or hold RMB to walk from this point. Home restores the intact street. After the last frame, V restarts. This preset is in the independent walk from the title, not a live observation already in progress.
 
-- **The game does not open or closes at once.** Update your graphics driver and check that Windows is 64-bit.
-  The log of the last run is in `%APPDATA%\Godot\app_userdata\Atomic Bombs Opus 5.5\logs` — paste this path into
-  the File Explorer address bar.
-- **The antivirus blocked the file.** Unsigned exe files (Godot games especially) sometimes get false positives.
-  If you downloaded it from here, you can restore it from quarantine and add an exclusion. You can check that the
-  file is genuine with its checksum (section 7).
-- **It lags.** In the menu at the bottom set "QUALITY" lower and turn off "High clouds". On a laptop plug in the
-  charger and run the game on the dedicated GPU: Settings → System → Display → Graphics → `AtomicBombs.exe` →
-  "High performance".
-- **No sound.** Check the Windows output device. Remember the sound travels at the speed of sound: from 20 km it
-  arrives about a minute later.
-- **Where are my screenshots (F12)?** In `%APPDATA%\Godot\app_userdata\Atomic Bombs Opus 5.5\screenshots`.
+To record this shot, quit and use **Record Gardens.bat**. It calls Play v3.bat. Leave 8 GB free. Each run creates **Recordings/Gardens_V34_…/Renders** with 1920 × 1080 / 60 PNGs, a WAV, frame table and result; this is a source sequence, not an MP4. Wait for the process to finish.
 
-## 6. How to remove it
-
-Just delete `AtomicBombs.exe`: the game installs nothing. To remove everything, also delete the folder
-`%APPDATA%\Godot\app_userdata\Atomic Bombs Opus 5.5` (screenshots, logs and the shader cache).
-
-## 7. Check the file is genuine (optional)
-
-Open PowerShell in the folder with the file and run:
-
-```powershell
-Get-FileHash .\AtomicBombs.exe
-```
-
-The `Hash` value must match the SHA256 on the [release](https://github.com/Cryptopiy/Claude-Opus-5.5-Atomic-Bombs/releases/latest) page.
-
----
-
-To run from source or build the exe yourself, see ["For developers"](README_EN.md#️-for-developers) in the README.
+The startup indicator reports city and street readiness separately. If the map fails rather than simply taking a while, press Esc, check available resources and restart with Play v3.bat. Keep the log if the error recurs. Do not bypass the guard.

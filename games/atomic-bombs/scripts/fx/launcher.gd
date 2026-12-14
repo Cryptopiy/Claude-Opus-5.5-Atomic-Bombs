@@ -80,6 +80,7 @@ func _build_smoke() -> void:
 	smoke.amount = 2400
 	smoke.lifetime = 40.0
 	smoke.emitting = false
+	smoke.visible = false
 	smoke.local_coords = false
 	smoke.fixed_fps = 30
 	smoke.visibility_aabb = AABB(Vector3(-250000, -1000, -250000), Vector3(500000, 80000, 500000))
@@ -230,6 +231,11 @@ func launch(target_gz: Vector3, burst_world: Vector3, dist_km: float, p_contact:
 	p2 = end + Vector3(0, apex * 0.55, 0) - dir_h * d * 0.15
 	p3 = end
 	flame.visible = true
+	# Position the visual trail before restarting emission. Restarting it in
+	# reset() left 40 seconds of white particles at the camera on a cancelled take.
+	smoke.global_position = missile.global_position
+	smoke.visible = true
+	smoke.restart()
 	smoke.emitting = true
 	phase_changed.emit("flight")
 
@@ -333,7 +339,7 @@ func reset() -> void:
 	flying = false
 	t = 0.0
 	smoke.emitting = false
-	smoke.restart()
+	smoke.visible = false
 	if bomb:
 		load_bomb(bomb)
 

@@ -1208,7 +1208,7 @@
    "paint_note": "Not documented. Game: matt grey-green or light grey with no markings. Shape after Wired 2007: stubby cylinder with domed ends, two ski-like skids, drogue chute on top/rear. Dimensions are ESTIMATED.",
    "research": {
     "fireball_max_radius_m": 60,
-    "cloud_top_km": 2,
+    "cloud_top_km": 1.7,
     "cloud_cap_diameter_km": 0.5,
     "crater_diameter_m": 0,
     "crater_depth_m": 0
@@ -1286,7 +1286,7 @@
     "dust_wall_tau": 1.0,
     "near_m": 900.0,
     "fireball_r_m": 60.0,
-    "cloud_top_m": 2000.0
+    "cloud_top_m": 1700.0
    }
   },
   {

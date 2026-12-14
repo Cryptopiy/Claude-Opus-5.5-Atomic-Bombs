@@ -17,10 +17,12 @@ signal quit_requested
 signal setting_changed(key: String, value)   # "tod","humidity","quality","lang","grain","hud","clouds"
 signal menu_visibility_changed(v: bool)
 signal quit_dialog_changed(open: bool)
+signal controls_changed(open: bool)
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const TerminalMenu = preload("res://scripts/ui/terminal_menu.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
+const Controls = preload("res://scripts/ui/booth_settings.gd")
 const MAX_TOASTS := 4
 const TOAST_HOLD := 2.4
 const TOAST_FADE := 0.6
@@ -39,6 +41,8 @@ var _toasts: VBoxContainer
 var _destroyed: Control
 var _quit: Control
 var _paused_before_quit := false
+var _paused_before_controls := false
+var controls: Controls
 var _dest_title: Label
 var _dest_peak: Label
 var _tr: Array = []
@@ -84,6 +88,12 @@ func _init() -> void:
 	_destroyed = _build_destroyed()
 	add_child(_destroyed)
 
+	controls = Controls.new()
+	add_child(controls)
+	controls.closed.connect(show_controls.bind(false))
+	controls.setting_changed.connect(_on_setting)
+	menu.controls_pressed.connect(show_controls.bind(true))
+
 	_quit = _build_quit()
 	add_child(_quit)   # last: above the menu and the destroyed screen
 
@@ -116,7 +126,24 @@ func show_menu(v: bool) -> void:
 
 
 func is_menu_visible() -> bool:
-	return menu.visible
+	return menu.visible or controls.visible
+
+
+func show_controls(open: bool) -> void:
+	if open == controls.visible or _quit.visible or Game.is_movie:
+		return
+	if open:
+		_paused_before_controls = Game.paused
+		Game.paused = true
+		menu.set_process_unhandled_input(false)
+		controls.show_controls()
+	else:
+		controls.hide()
+		menu.set_process_unhandled_input(true)
+		Game.paused = _paused_before_controls
+		Game.comfort.save()
+	_apply_mouse()
+	controls_changed.emit(open)
 
 
 func toggle_menu() -> void:
@@ -187,6 +214,12 @@ func flash_white(amount: float) -> void:
 	_flash.visible = a > 0.002
 
 
+func clear_toasts() -> void:
+	for toast in _toasts.get_children():
+		_toasts.remove_child(toast)
+		toast.queue_free()
+
+
 func show_toast(text: String) -> void:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -217,7 +250,7 @@ func get_estimate() -> Dictionary:
 func _apply_mouse() -> void:
 	if not manage_mouse or not is_inside_tree():
 		return
-	var need := menu.visible or _destroyed.visible or _quit.visible
+	var need := is_menu_visible() or _destroyed.visible or _quit.visible
 	var mode := Input.MOUSE_MODE_VISIBLE if need else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != mode:
 		Input.mouse_mode = mode
@@ -397,9 +430,18 @@ func _on_retry() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey):
+	if Game.is_movie or not (event is InputEventKey):
 		return
 	var ke := event as InputEventKey
+	if controls.visible:
+		if ke.keycode in [KEY_ESCAPE, KEY_F9]:
+			if ke.pressed and not ke.echo:
+				show_controls(false)
+			get_viewport().set_input_as_handled()
+		elif ke.keycode not in [KEY_TAB, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER,
+				KEY_DOWN, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_F11]:
+			get_viewport().set_input_as_handled()
+		return
 	if not ke.pressed or ke.echo:
 		return
 	if _quit.visible:
@@ -424,6 +466,10 @@ func _input(event: InputEvent) -> void:
 			menu.confirm_launch()
 			get_viewport().set_input_as_handled()
 			return
+	if ke.keycode == KEY_F9 and not menu.is_confirm_open():
+		show_controls(true)
+		get_viewport().set_input_as_handled()
+		return
 	if ke.keycode == KEY_ESCAPE:
 		show_quit_dialog(true)
 		get_viewport().set_input_as_handled()
